@@ -1,2 +1,54 @@
 # tibaQuick
 A mobile app built on react native and expo to facilitate online medicine ordering and delivery alongside listing available and open health centres near the user for quick health services facilitation. 
+
+## milestones
+1. Milestone 1: Development environment
+   Our current milestone
+   - Ubuntu development tools.
+   - Node.js and Expo.
+   - GitHub repository.
+   - React Native application running.
+   - Django backend environment.
+2. Milestone 2: UI/UX and application foundation
+   - Branding and design system.
+   - Application navigation.
+   - Welcome and onboarding screens.
+   - Authentication interfaces.
+   - Home screen and navigation tabs.
+3. Milestone 3: Backend and authentication
+   - Django REST API.
+   - PostgreSQL database.
+   - User registration and login.
+   - User roles and permissions.
+   - API integration.
+4. Milestone 4: Pharmacy marketplace
+   - Pharmacy listings.
+   - Medicine categories.
+   - Product search and filtering.
+   - Product details.
+   - Shopping cart.
+5. Milestone 5: Prescriptions and checkout
+   - Prescription upload simulation.
+   - Pharmacist review workflow.
+   - Prescription status.
+   - Checkout.
+   - Simulated M-Pesa payments.
+6. Milestone 6: Healthcare discovery
+   - Location permissions.
+   - Nearby hospitals and clinics.
+   - Maps and directions.
+   - Operating hours.
+   - Verified opening-status information.
+7. Milestone 7: Orders and delivery
+   - Order management.
+   - Delivery assignment.
+   - Delivery status.
+   - Live location simulation.
+   - Push notifications.
+8. Milestone 8: Quality assurance and deployment
+   - Functional testing.
+   - API testing.
+   - Security testing.
+   - Performance optimization.
+   - Android release build.
+   - Portfolio documentation and screenshots.
