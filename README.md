@@ -52,3 +52,39 @@ A mobile app built on react native and expo to facilitate online medicine orderi
    - Performance optimization.
    - Android release build.
    - Portfolio documentation and screenshots.
+
+
+
+   ## Backend
+
+1. Phase 1 – Users and authentication
+   - Custom user model.
+   - Registration and login.
+   - User roles and permissions.
+   - Profile management.
+   - Token-based authentication for the mobile application.
+2. Phase 2 – Pharmacy management
+   - Pharmacy registration.
+   - Pharmacy profiles.
+   - Verification workflow.
+   - Pharmacy operating hours and locations.
+3. Phase 3 – Medicine catalogue
+   - Medicine categories.
+   - Medicine information.
+   - Pharmacy-specific pricing and inventory.
+   - Search and filtering.
+4. Phase 4 – Prescription management
+   - Prescription submission.
+   - Prescription document handling.
+   - Pharmacist review.
+   - Approval and rejection workflows.
+5. Phase 5 – Orders and payments
+   - Shopping cart.
+   - Checkout.
+   - Order processing.
+   - M-Pesa integration.
+6. Phase 6 – Deliveries and healthcare facilities
+   - Delivery assignments and tracking.
+   - Nearby hospitals, clinics and pharmacies.
+   - Location-based searches.
+   - Operating hours and availability.
