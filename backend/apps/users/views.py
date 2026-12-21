@@ -1,3 +1,4 @@
+from django.contrib.gis import serializers
 from django.shortcuts import render
 
 from django.contrib.auth import get_user_model
@@ -16,6 +17,8 @@ from .serializers import (
     RegistrationSerializer,
     UserProfileSerializer,
 )
+
+from rest_framework import serializers
 
 User = get_user_model()
 
@@ -65,7 +68,9 @@ class EmailOrUsernameTokenSerializer(TokenObtainPairSerializer):
             user = User.objects.filter(email__iexact=identifier).first()
 
         if user is None:
-            raise self.fail("no_active_account")
+            raise serializers.ValidationError(
+                "No active account found with the supplied credentials."
+            )
 
         attrs["username"] = user.get_username()
         attrs["password"] = password
