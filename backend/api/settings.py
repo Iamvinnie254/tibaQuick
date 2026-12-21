@@ -56,6 +56,9 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "apps.users",
+    "apps.facilities",
+    "apps.catalog",
+    "apps.orders",
 ]
 
 MIDDLEWARE = [
@@ -182,3 +185,7 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
     "UPDATE_LAST_LOGIN": True,
 }
+
+
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
