@@ -13,6 +13,8 @@ MAX_PRESCRIPTION_SIZE = 10 * 1024 * 1024
 
 
 class PrescriptionSerializer(serializers.ModelSerializer):
+    file = serializers.FileField(write_only=True)
+
     class Meta:
         model = Prescription
         fields = [
