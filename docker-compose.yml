@@ -5,13 +5,11 @@ services:
     container_name: tibaQuick_db
     restart: unless-stopped
 
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    env_file:
+      - ./backend/.env.development
 
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:5436:5432"
 
     volumes:
       - tibaQuick_postgres_data:/var/lib/postgresql/data
