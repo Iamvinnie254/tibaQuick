@@ -1,180 +1,286 @@
-import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { ExternalLink } from '@/components/external-link';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Collapsible } from '@/components/ui/collapsible';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import {
+  getFacilities,
+  type Facility,
+  type FacilityType,
+} from "@/services/healthcare";
 
-export default function TabTwoScreen() {
-  const safeAreaInsets = useSafeAreaInsets();
-  const insets = {
-    ...safeAreaInsets,
-    bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
-  };
-  const theme = useTheme();
+const FILTERS: { label: string; value: FacilityType | "" }[] = [
+  { label: "All", value: "" },
+  { label: "Pharmacies", value: "PHARMACY" },
+  { label: "Hospitals", value: "HOSPITAL" },
+  { label: "Clinics", value: "CLINIC" },
+];
 
-  const contentPlatformStyle = Platform.select({
-    android: {
-      paddingTop: insets.top,
-      paddingLeft: insets.left,
-      paddingRight: insets.right,
-      paddingBottom: insets.bottom,
-    },
-    web: {
-      paddingTop: Spacing.six,
-      paddingBottom: Spacing.four,
-    },
-  });
+export default function ExploreScreen() {
+  const [facilities, setFacilities] = useState<Facility[]>([]);
+  const [filter, setFilter] = useState<FacilityType | "">("");
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadFacilities = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const result = await getFacilities({
+        type: filter || undefined,
+        search: search.trim() || undefined,
+      });
+
+      setFacilities(result);
+    } catch (err: any) {
+      setError(err?.message || "Unable to load healthcare facilities.");
+    } finally {
+      setLoading(false);
+    }
+  }, [filter, search]);
+
+  useEffect(() => {
+    const timer = setTimeout(loadFacilities, 300);
+    return () => clearTimeout(timer);
+  }, [loadFacilities]);
 
   return (
-    <ScrollView
-      style={[styles.scrollView, { backgroundColor: theme.background }]}
-      contentInset={insets}
-      contentContainerStyle={[styles.contentContainer, contentPlatformStyle]}>
-      <ThemedView style={styles.container}>
-        <ThemedView style={styles.titleContainer}>
-          <ThemedText type="subtitle">Explore</ThemedText>
-          <ThemedText style={styles.centerText} themeColor="textSecondary">
-            This starter app includes example{'\n'}code to help you get started.
-          </ThemedText>
+    <SafeAreaView style={styles.safeArea}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.heading}>Explore healthcare</Text>
+        <Text style={styles.subtitle}>
+          Find pharmacies, hospitals and clinics.
+        </Text>
 
-          <ExternalLink href="https://docs.expo.dev" asChild>
-            <Pressable style={({ pressed }) => pressed && styles.pressed}>
-              <ThemedView type="backgroundElement" style={styles.linkButton}>
-                <ThemedText type="link">Expo documentation</ThemedText>
-                <SymbolView
-                  tintColor={theme.text}
-                  name={{ ios: 'arrow.up.right.square', android: 'link', web: 'link' }}
-                  size={12}
-                />
-              </ThemedView>
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search facility, town or county"
+          placeholderTextColor="#8A9995"
+          style={styles.search}
+        />
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filters}
+        >
+          {FILTERS.map((item) => (
+            <Pressable
+              key={item.label}
+              onPress={() => setFilter(item.value)}
+              style={[
+                styles.filter,
+                filter === item.value && styles.filterActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.filterText,
+                  filter === item.value && styles.filterTextActive,
+                ]}
+              >
+                {item.label}
+              </Text>
             </Pressable>
-          </ExternalLink>
-        </ThemedView>
+          ))}
+        </ScrollView>
 
-        <ThemedView style={styles.sectionsWrapper}>
-          <Collapsible title="File-based routing">
-            <ThemedText type="small">
-              This app has two screens: <ThemedText type="code">src/app/index.tsx</ThemedText> and{' '}
-              <ThemedText type="code">src/app/explore.tsx</ThemedText>
-            </ThemedText>
-            <ThemedText type="small">
-              The layout file in <ThemedText type="code">src/app/_layout.tsx</ThemedText> sets up
-              the tab navigator.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/router/introduction">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+        <View style={styles.resultsHeader}>
+          <Text style={styles.resultsTitle}>Available facilities</Text>
+          <Pressable onPress={loadFacilities}>
+            <Text style={styles.refresh}>Refresh</Text>
+          </Pressable>
+        </View>
 
-          <Collapsible title="Android, iOS, and web support">
-            <ThemedView type="backgroundElement" style={styles.collapsibleContent}>
-              <ThemedText type="small">
-                You can open this project on Android, iOS, and the web. To open the web version,
-                press <ThemedText type="smallBold">w</ThemedText> in the terminal running this
-                project.
-              </ThemedText>
-              <Image
-                source={require('@/assets/images/tutorial-web.png')}
-                style={styles.imageTutorial}
-              />
-            </ThemedView>
-          </Collapsible>
+        {loading ? (
+          <ActivityIndicator
+            size="large"
+            color="#087E70"
+            style={styles.loader}
+          />
+        ) : error ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>Unable to load facilities</Text>
+            <Text style={styles.emptyText}>{error}</Text>
+            <Pressable onPress={loadFacilities} style={styles.retry}>
+              <Text style={styles.retryText}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : facilities.length === 0 ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>No facilities found</Text>
+            <Text style={styles.emptyText}>
+              Try another search or category.
+            </Text>
+          </View>
+        ) : (
+          facilities.map((facility) => (
+            <Pressable
+              key={facility.id}
+              onPress={() =>
+                router.push({
+                  pathname: "/(app)/facility/[id]",
+                  params: { id: String(facility.id) },
+                })
+              }
+              style={styles.facilityCard}
+            >
+              <View style={styles.facilityIcon}>
+                <Text style={styles.facilityIconText}>
+                  {facility.facility_type === "PHARMACY"
+                    ? "Rx"
+                    : facility.facility_type === "HOSPITAL"
+                      ? "H"
+                      : "C"}
+                </Text>
+              </View>
 
-          <Collapsible title="Images">
-            <ThemedText type="small">
-              For static images, you can use the <ThemedText type="code">@2x</ThemedText> and{' '}
-              <ThemedText type="code">@3x</ThemedText> suffixes to provide files for different
-              screen densities.
-            </ThemedText>
-            <Image source={require('@/assets/images/react-logo.png')} style={styles.imageReact} />
-            <ExternalLink href="https://reactnative.dev/docs/images">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+              <View style={styles.facilityInfo}>
+                <View style={styles.nameRow}>
+                  <Text style={styles.facilityName}>{facility.name}</Text>
+                  {facility.is_verified && (
+                    <Text style={styles.verified}>Verified</Text>
+                  )}
+                </View>
 
-          <Collapsible title="Light and dark mode components">
-            <ThemedText type="small">
-              This template has light and dark mode support. The{' '}
-              <ThemedText type="code">useColorScheme()</ThemedText> hook lets you inspect what the
-              user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+                <Text style={styles.facilityType}>
+                  {facility.facility_type_display}
+                </Text>
 
-          <Collapsible title="Animations">
-            <ThemedText type="small">
-              This template includes an example of an animated component. The{' '}
-              <ThemedText type="code">src/components/ui/collapsible.tsx</ThemedText> component uses
-              the powerful <ThemedText type="code">react-native-reanimated</ThemedText> library to
-              animate opening this hint.
-            </ThemedText>
-          </Collapsible>
-        </ThemedView>
-        {Platform.OS === 'web' && <WebBadge />}
-      </ThemedView>
-    </ScrollView>
+                <Text style={styles.facilityAddress}>
+                  {facility.address}, {facility.town}, {facility.county}
+                </Text>
+
+                <Text style={styles.facilityHours}>
+                  {facility.operating_hours || "Contact facility for hours"}
+                </Text>
+              </View>
+
+              <Text style={styles.chevron}>›</Text>
+            </Pressable>
+          ))
+        )}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollView: {
-    flex: 1,
+  safeArea: { flex: 1, backgroundColor: "#F5F8F7" },
+  content: { padding: 20, paddingBottom: 40 },
+  heading: { fontSize: 24, fontWeight: "800", color: "#142A27" },
+  subtitle: { color: "#71817D", marginTop: 6, marginBottom: 20 },
+  search: {
+    height: 50,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#DCE6E2",
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 15,
+    color: "#142A27",
   },
-  contentContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
+  filters: { gap: 9, paddingVertical: 17 },
+  filter: {
+    paddingHorizontal: 17,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#DCE6E2",
   },
-  container: {
-    maxWidth: MaxContentWidth,
-    flexGrow: 1,
+  filterActive: { backgroundColor: "#087E70", borderColor: "#087E70" },
+  filterText: { color: "#52645F", fontSize: 12, fontWeight: "700" },
+  filterTextActive: { color: "#FFFFFF" },
+  resultsHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 13,
   },
-  titleContainer: {
-    gap: Spacing.three,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.six,
+  resultsTitle: { fontSize: 17, fontWeight: "800", color: "#142A27" },
+  refresh: { color: "#087E70", fontWeight: "700" },
+  loader: { marginTop: 45 },
+  facilityCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#E2EAE6",
+    marginBottom: 12,
   },
-  centerText: {
-    textAlign: 'center',
+  facilityIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: "#E6F4F0",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
   },
-  pressed: {
-    opacity: 0.7,
+  facilityIconText: {
+    color: "#087E70",
+    fontWeight: "900",
+    fontSize: 18,
   },
-  linkButton: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
-    justifyContent: 'center',
-    gap: Spacing.one,
-    alignItems: 'center',
+  facilityInfo: { flex: 1 },
+  nameRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" },
+  facilityName: {
+    color: "#142A27",
+    fontWeight: "800",
+    fontSize: 14,
+    flexShrink: 1,
   },
-  sectionsWrapper: {
-    gap: Spacing.five,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
+  verified: {
+    fontSize: 9,
+    color: "#087E70",
+    backgroundColor: "#E6F4F0",
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 5,
+    marginLeft: 6,
   },
-  collapsibleContent: {
-    alignItems: 'center',
+  facilityType: { color: "#087E70", fontSize: 11, marginTop: 4 },
+  facilityAddress: {
+    color: "#71817D",
+    fontSize: 11,
+    lineHeight: 17,
+    marginTop: 5,
   },
-  imageTutorial: {
-    width: '100%',
-    aspectRatio: 296 / 171,
-    borderRadius: Spacing.three,
-    marginTop: Spacing.two,
+  facilityHours: { color: "#71817D", fontSize: 10, marginTop: 4 },
+  chevron: { fontSize: 25, color: "#8A9995", marginLeft: 5 },
+  empty: {
+    padding: 25,
+    borderRadius: 15,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    marginTop: 15,
   },
-  imageReact: {
-    width: 100,
-    height: 100,
-    alignSelf: 'center',
+  emptyTitle: { color: "#142A27", fontWeight: "800", fontSize: 15 },
+  emptyText: {
+    color: "#71817D",
+    fontSize: 12,
+    textAlign: "center",
+    marginTop: 8,
   },
+  retry: {
+    backgroundColor: "#087E70",
+    borderRadius: 9,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    marginTop: 15,
+  },
+  retryText: { color: "#FFFFFF", fontWeight: "700" },
 });

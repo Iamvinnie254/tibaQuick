@@ -114,6 +114,25 @@ export default function HomeScreen() {
             icon="U"
             onPress={() => router.push("/(app)/profile")}
           />
+          <ServiceCard
+            title="My orders"
+            description="Track orders and view previous purchases."
+            icon="O"
+            onPress={() => router.push("/(app)/orders")}
+          />
+
+          <ServiceCard
+            title="Prescriptions"
+            description="Upload and manage prescriptions."
+            icon="Rx"
+            onPress={() => router.push("/(app)/prescriptions")}
+          />
+          <ServiceCard
+            title="Shopping cart"
+            description="Review selected medicines and checkout."
+            icon="C"
+            onPress={() => router.push("/(app)/cart")}
+          />
         </View>
 
         <View style={styles.notice}>

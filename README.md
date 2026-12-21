@@ -1,6 +1,22 @@
 # tibaQuick
 A mobile app built on react native and expo to facilitate online medicine ordering and delivery alongside listing available and open health centres near the user for quick health services facilitation. 
 
+## Local development
+
+From the repository root, start PostgreSQL and prepare the backend:
+
+```bash
+docker compose up -d
+cd backend
+python3 manage.py migrate
+python3 manage.py seed_demo_data
+python3 manage.py runserver 0.0.0.0:8000
+```
+
+The seed command can be rerun safely. It creates a demo customer (`demo.customer` / `TibaQuickDemo123!`), a pharmacy, a hospital, a clinic, and three pharmacy medicine listings. These are development-only credentials and records.
+
+Set `EXPO_PUBLIC_API_URL` in `mobile/.env` to `http://<computer-lan-ip>:8000/api/v1` for a physical device. Android emulators can use `http://10.0.2.2:8000/api/v1`; local web and iOS simulators can use `http://127.0.0.1:8000/api/v1`. Start Expo from `mobile` with `npx expo start`.
+
 ## milestones
 1. Milestone 1: Development environment
    Our current milestone

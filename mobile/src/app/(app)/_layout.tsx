@@ -1,16 +1,11 @@
-import { Tabs } from "expo-router/js-tabs";
+import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import type { ColorValue } from "react-native";
 
 const COLORS = {
   primary: "#087E70",
   inactive: "#8A9995",
   background: "#FFFFFF",
 };
-
-function iconColor(color: ColorValue) {
-  return color != null && typeof color !== "number" ? color : COLORS.inactive;
-}
 
 export default function AppLayout() {
   return (
@@ -27,8 +22,8 @@ export default function AppLayout() {
           borderTopColor: "#E6ECE9",
         },
         tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: "600",
+          fontSize: 10,
+          fontWeight: "700",
         },
       }}
     >
@@ -37,7 +32,11 @@ export default function AppLayout() {
         options={{
           title: "Home",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={iconColor(color)} />
+            <Ionicons
+              name="home-outline"
+              size={size}
+              color={typeof color === "string" ? color : COLORS.primary}
+            />
           ),
         }}
       />
@@ -47,7 +46,39 @@ export default function AppLayout() {
         options={{
           title: "Explore",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="compass-outline" size={size} color={iconColor(color)} />
+            <Ionicons
+              name="compass-outline"
+              size={size}
+              color={typeof color === "string" ? color : COLORS.primary}
+            />
+          ),
+        }}
+      />
+
+      <Tabs.Screen
+        name="orders"
+        options={{
+          title: "Orders",
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons
+              name="receipt-outline"
+              size={size}
+              color={typeof color === "string" ? color : COLORS.primary}
+            />
+          ),
+        }}
+      />
+
+      <Tabs.Screen
+        name="cart"
+        options={{
+          title: "Cart",
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons
+              name="cart-outline"
+              size={size}
+              color={typeof color === "string" ? color : COLORS.primary}
+            />
           ),
         }}
       />
@@ -57,10 +88,21 @@ export default function AppLayout() {
         options={{
           title: "Profile",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-circle-outline" size={size} color={iconColor(color)} />
+            <Ionicons
+              name="person-circle-outline"
+              size={size}
+              color={typeof color === "string" ? color : COLORS.primary}
+            />
           ),
         }}
       />
+
+      {/* Secondary screens: accessible through navigation, not tab buttons. */}
+      <Tabs.Screen name="checkout" options={{ href: null }} />
+      <Tabs.Screen name="prescriptions" options={{ href: null }} />
+      <Tabs.Screen name="facility/[id]" options={{ href: null }} />
+      <Tabs.Screen name="medicine/[listingId]" options={{ href: null }} />
+      <Tabs.Screen name="order/[id]" options={{ href: null }} />
     </Tabs>
   );
 }
