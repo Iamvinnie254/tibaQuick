@@ -14,12 +14,25 @@ MAX_PRESCRIPTION_SIZE = 10 * 1024 * 1024
 
 class PrescriptionSerializer(serializers.ModelSerializer):
     file = serializers.FileField(write_only=True)
+    facility_id = serializers.PrimaryKeyRelatedField(
+        source="facility",
+        queryset=Facility.objects.filter(
+            facility_type=Facility.FacilityType.PHARMACY,
+            is_active=True,
+        ),
+        required=False,
+        allow_null=True,
+        write_only=True,
+    )
+    facility = serializers.PrimaryKeyRelatedField(read_only=True)
 
     class Meta:
         model = Prescription
         fields = [
             "id",
             "file",
+            "facility",
+            "facility_id",
             "original_filename",
             "notes",
             "status",
@@ -59,11 +72,25 @@ class PrescriptionSerializer(serializers.ModelSerializer):
                 "The uploaded file type does not match its extension."
             )
 
+        signatures = {
+            "pdf": (b"%PDF-",),
+            "jpg": (b"\xff\xd8\xff",),
+            "jpeg": (b"\xff\xd8\xff",),
+            "png": (b"\x89PNG\r\n\x1a\n",),
+        }
+        file.seek(0)
+        header = file.read(16)
+        file.seek(0)
+        if not any(header.startswith(signature) for signature in signatures[extension]):
+            raise serializers.ValidationError(
+                "The file contents do not match a supported prescription format."
+            )
+
         return file
 
     def create(self, validated_data):
         file = validated_data["file"]
-        validated_data["original_filename"] = file.name
+        validated_data["original_filename"] = file.name.replace("\\", "/").rsplit("/", 1)[-1][:255]
 
         return super().create(validated_data)
 
@@ -178,6 +205,7 @@ class OrderCreateSerializer(serializers.Serializer):
         facility = Facility.objects.filter(
             pk=attrs["facility_id"],
             is_active=True,
+            is_verified=True,
             facility_type=Facility.FacilityType.PHARMACY,
         ).first()
 
@@ -208,6 +236,11 @@ class OrderCreateSerializer(serializers.Serializer):
                             "This prescription has not been approved yet."
                         )
                     }
+                )
+
+            if prescription.facility_id and prescription.facility_id != facility.pk:
+                raise serializers.ValidationError(
+                    {"prescription_id": "This prescription is assigned to another pharmacy."}
                 )
 
             attrs["prescription"] = prescription

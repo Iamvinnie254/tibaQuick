@@ -16,7 +16,10 @@ export interface Facility {
   county: string;
   latitude: string | null;
   longitude: string | null;
+  opening_time: string | null;
+  closing_time: string | null;
   operating_hours: string;
+  is_open: boolean;
   image: string | null;
   is_verified: boolean;
 }
@@ -32,12 +35,14 @@ export interface Medicine {
   strength: string;
   dosage_form: string;
   requires_prescription: boolean;
+  in_stock: boolean;
   image: string | null;
 }
 
 export interface MedicineCategory {
   id: number;
   name: string;
+  slug: string | null;
   description: string;
 }
 
@@ -57,7 +62,6 @@ export interface FacilityMedicine {
 
 export interface Prescription {
   id: number;
-  file: string;
   original_filename: string;
   notes: string;
   status: "PENDING" | "APPROVED" | "REJECTED";
@@ -98,24 +102,34 @@ export interface CustomerOrder {
   updated_at: string;
 }
 
+interface Page<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
+async function getList<T>(endpoint: string, authenticated = false): Promise<T[]> {
+  const response = await apiRequest<T[] | Page<T>>(endpoint, { authenticated });
+  return Array.isArray(response) ? response : response.results;
+}
+
 export async function getFacilities(
   params: {
     type?: FacilityType;
     search?: string;
     county?: string;
     town?: string;
+    page?: number;
   } = {},
 ): Promise<Facility[]> {
   const query = new URLSearchParams();
 
   Object.entries(params).forEach(([key, value]) => {
-    if (value) query.set(key, value);
+    if (value !== undefined && value !== "") query.set(key, String(value));
   });
 
-  return apiRequest<Facility[]>(
-    `facilities/${query.toString() ? `?${query}` : ""}`,
-    { authenticated: false },
-  );
+  return getList<Facility>(`facilities/${query.toString() ? `?${query}` : ""}`);
 }
 
 export async function getFacility(id: number): Promise<Facility> {
@@ -125,9 +139,7 @@ export async function getFacility(id: number): Promise<Facility> {
 }
 
 export async function getCategories(): Promise<MedicineCategory[]> {
-  return apiRequest<MedicineCategory[]>("catalog/categories/", {
-    authenticated: false,
-  });
+  return getList<MedicineCategory>("catalog/categories/");
 }
 
 export async function getMedicines(
@@ -135,6 +147,7 @@ export async function getMedicines(
     search?: string;
     category?: number;
     prescription?: boolean;
+    page?: number;
   } = {},
 ): Promise<Medicine[]> {
   const query = new URLSearchParams();
@@ -145,11 +158,9 @@ export async function getMedicines(
   if (params.prescription !== undefined) {
     query.set("prescription", String(params.prescription));
   }
+  if (params.page) query.set("page", String(params.page));
 
-  return apiRequest<Medicine[]>(
-    `catalog/medicines/${query.toString() ? `?${query}` : ""}`,
-    { authenticated: false },
-  );
+  return getList<Medicine>(`catalog/medicines/${query.toString() ? `?${query}` : ""}`);
 }
 
 export async function getFacilityMedicines(
@@ -160,10 +171,7 @@ export async function getFacilityMedicines(
 
   if (search) query.set("search", search);
 
-  return apiRequest<FacilityMedicine[]>(
-    `catalog/facilities/${facilityId}/medicines/${query.toString() ? `?${query}` : ""}`,
-    { authenticated: false },
-  );
+  return getList<FacilityMedicine>(`catalog/facilities/${facilityId}/medicines/${query.toString() ? `?${query}` : ""}`);
 }
 
 export async function getMedicineListing(
@@ -175,7 +183,7 @@ export async function getMedicineListing(
 }
 
 export async function getPrescriptions(): Promise<Prescription[]> {
-  return apiRequest<Prescription[]>("orders/prescriptions/");
+  return getList<Prescription>("orders/prescriptions/", true);
 }
 
 export async function uploadPrescription(
@@ -185,6 +193,7 @@ export async function uploadPrescription(
     mimeType: string;
   },
   notes: string,
+  facilityId?: number,
 ): Promise<Prescription> {
   const form = new FormData();
 
@@ -195,6 +204,7 @@ export async function uploadPrescription(
   } as unknown as Blob);
 
   form.append("notes", notes);
+  if (facilityId) form.append("facility_id", String(facilityId));
 
   return apiRequest<Prescription>("orders/prescriptions/", {
     method: "POST",
@@ -203,7 +213,7 @@ export async function uploadPrescription(
 }
 
 export async function getOrders(): Promise<CustomerOrder[]> {
-  return apiRequest<CustomerOrder[]>("orders/");
+  return getList<CustomerOrder>("orders/", true);
 }
 
 export async function getOrder(id: number): Promise<CustomerOrder> {

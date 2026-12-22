@@ -6,7 +6,7 @@ from .models import Medicine, MedicineCategory, FacilityMedicine
 class MedicineCategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = MedicineCategory
-        fields = ["id", "name", "description"]
+        fields = ["id", "name", "slug", "description"]
 
 
 class MedicineSerializer(serializers.ModelSerializer):
@@ -14,6 +14,15 @@ class MedicineSerializer(serializers.ModelSerializer):
         source="category.name",
         read_only=True,
     )
+    in_stock = serializers.SerializerMethodField()
+
+    def get_in_stock(self, medicine):
+        return medicine.facility_listings.filter(
+            facility__is_active=True,
+            facility__is_verified=True,
+            is_available=True,
+            stock_quantity__gt=0,
+        ).exists()
 
     class Meta:
         model = Medicine
@@ -28,6 +37,7 @@ class MedicineSerializer(serializers.ModelSerializer):
             "strength",
             "dosage_form",
             "requires_prescription",
+            "in_stock",
             "image",
         ]
 

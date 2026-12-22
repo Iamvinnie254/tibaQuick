@@ -23,6 +23,12 @@ class UserProfile(models.Model):
         default=Role.CUSTOMER,
     )
 
+    assigned_facilities = models.ManyToManyField(
+        "facilities.Facility",
+        blank=True,
+        related_name="assigned_staff_profiles",
+    )
+
     phone_number = models.CharField(
         max_length=20,
         blank=True,

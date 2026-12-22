@@ -1,6 +1,9 @@
 from decimal import Decimal
+import os
 
 from django.contrib.auth import get_user_model
+from django.conf import settings
+from django.core.management.base import CommandError
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -14,17 +17,22 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        if not settings.DEBUG:
+            raise CommandError("Demo data seeding is only allowed when DEBUG=True.")
         User = get_user_model()
+        username = os.getenv("DEMO_CUSTOMER_USERNAME", "demo.customer")
+        customer_email = os.getenv("DEMO_CUSTOMER_EMAIL", "demo.customer@example.test")
+        password = os.getenv("DEMO_CUSTOMER_PASSWORD", "TibaQuickDemo123!")
         customer, created = User.objects.get_or_create(
-            username="demo.customer",
+            username=username,
             defaults={
-                "email": "demo.customer@example.test",
+                "email": customer_email,
                 "first_name": "Demo",
                 "last_name": "Customer",
             },
         )
         if created:
-            customer.set_password("TibaQuickDemo123!")
+            customer.set_password(password)
             customer.save(update_fields=["password"])
         UserProfile.objects.get_or_create(
             user=customer,
@@ -58,7 +66,7 @@ class Command(BaseCommand):
             ),
         ]
         demo_facilities = {}
-        for slug, name, facility_type, address, phone, email in facility_specs:
+        for slug, name, facility_type, address, phone, facility_email in facility_specs:
             demo_facilities[facility_type], _ = Facility.objects.update_or_create(
                 slug=slug,
                 defaults={
@@ -66,7 +74,7 @@ class Command(BaseCommand):
                     "facility_type": facility_type,
                     "description": f"Demo {facility_type.lower()} for testing.",
                     "phone_number": phone,
-                    "email": email,
+                    "email": facility_email,
                     "address": address,
                     "town": "Nairobi",
                     "county": "Nairobi",
@@ -74,7 +82,7 @@ class Command(BaseCommand):
                     "longitude": Decimal("36.8172230"),
                     "operating_hours": "Every day, 08:00–20:00",
                     "is_active": True,
-                    "is_verified": True,
+                    "is_verified": False,
                 },
             )
 
@@ -147,6 +155,6 @@ class Command(BaseCommand):
             self.style.SUCCESS(
                 "Demo data is ready: 1 pharmacy, 1 hospital, 1 clinic, "
                 "3 medicine listings, "
-                "and demo.customer@example.test / TibaQuickDemo123!."
+                f"and {customer_email} (development-only credentials are environment-configured)."
             )
         )

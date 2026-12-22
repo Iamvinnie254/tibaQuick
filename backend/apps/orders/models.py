@@ -1,16 +1,26 @@
 import os
+from pathlib import Path
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.validators import FileExtensionValidator
+from django.core.files.storage import FileSystemStorage
 from django.db import models
+from django.utils.deconstruct import deconstructible
 
 from apps.facilities.models import Facility
 from apps.catalog.models import FacilityMedicine
 
 
+@deconstructible
+class PrivatePrescriptionStorage(FileSystemStorage):
+    def __init__(self):
+        super().__init__(location=Path(settings.BASE_DIR) / "private_uploads", base_url=None)
+
+
 def prescription_upload_path(instance, filename):
     extension = os.path.splitext(filename)[1].lower()
-    return f"prescriptions/user_{instance.user_id}/{instance.pk or 'new'}{extension}"
+    return f"prescriptions/user_{instance.user_id}/{uuid4().hex}{extension}"
 
 
 class Prescription(models.Model):
@@ -25,8 +35,18 @@ class Prescription(models.Model):
         related_name="prescriptions",
     )
 
+    facility = models.ForeignKey(
+        Facility,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="prescriptions",
+        limit_choices_to={"facility_type": Facility.FacilityType.PHARMACY},
+    )
+
     file = models.FileField(
         upload_to=prescription_upload_path,
+        storage=PrivatePrescriptionStorage(),
         validators=[
             FileExtensionValidator(allowed_extensions=["jpg", "jpeg", "png", "pdf"])
         ],
@@ -54,6 +74,7 @@ class Prescription(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -68,17 +89,24 @@ class Order(models.Model):
         CONFIRMED = "CONFIRMED", "Confirmed"
         PROCESSING = "PROCESSING", "Being prepared"
         READY = "READY", "Ready for dispatch"
+        ACCEPTED = "ACCEPTED", "Accepted"
+        PREPARING = "PREPARING", "Preparing"
+        READY_FOR_DISPATCH = "READY_FOR_DISPATCH", "Ready for dispatch"
         OUT_FOR_DELIVERY = "OUT_FOR_DELIVERY", "Out for delivery"
         DELIVERED = "DELIVERED", "Delivered"
         CANCELLED = "CANCELLED", "Cancelled"
+        REJECTED = "REJECTED", "Rejected"
 
     class PaymentMethod(models.TextChoices):
         CASH = "CASH", "Cash on delivery"
+        CASH_ON_DELIVERY = "CASH_ON_DELIVERY", "Cash on delivery"
 
     class PaymentStatus(models.TextChoices):
         PENDING = "PENDING", "Pending"
+        UNPAID = "UNPAID", "Unpaid"
         PAID = "PAID", "Paid"
         FAILED = "FAILED", "Failed"
+        REFUNDED = "REFUNDED", "Refunded"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -111,12 +139,12 @@ class Order(models.Model):
     payment_method = models.CharField(
         max_length=20,
         choices=PaymentMethod.choices,
-        default=PaymentMethod.CASH,
+        default=PaymentMethod.CASH_ON_DELIVERY,
     )
     payment_status = models.CharField(
         max_length=20,
         choices=PaymentStatus.choices,
-        default=PaymentStatus.PENDING,
+        default=PaymentStatus.UNPAID,
     )
 
     status = models.CharField(
@@ -159,7 +187,9 @@ class OrderItem(models.Model):
 
     listing = models.ForeignKey(
         FacilityMedicine,
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="order_items",
     )
 
@@ -169,6 +199,14 @@ class OrderItem(models.Model):
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     quantity = models.PositiveIntegerField()
     line_total = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(quantity__gte=1),
+                name="order_item_quantity_positive",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.quantity} x {self.medicine_name}"

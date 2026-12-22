@@ -1,5 +1,5 @@
 import * as DocumentPicker from "expo-document-picker";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -20,6 +20,8 @@ import {
 } from "@/services/healthcare";
 
 export default function PrescriptionsScreen() {
+  const params = useLocalSearchParams<{ facilityId?: string }>();
+  const facilityId = params.facilityId ? Number(params.facilityId) : undefined;
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
   const [file, setFile] = useState<{
     uri: string;
@@ -96,7 +98,7 @@ export default function PrescriptionsScreen() {
     setError("");
 
     try {
-      await uploadPrescription(file, notes.trim());
+      await uploadPrescription(file, notes.trim(), facilityId);
 
       setFile(null);
       setNotes("");
@@ -132,6 +134,11 @@ export default function PrescriptionsScreen() {
           <Text style={styles.help}>
             Accepted formats: JPG, PNG and PDF. Maximum size: 10 MB.
           </Text>
+          {facilityId ? (
+            <Text style={styles.help}>
+              This submission will be assigned to the pharmacy for this medicine.
+            </Text>
+          ) : null}
 
           <Pressable onPress={chooseFile} style={styles.chooseButton}>
             <Text style={styles.chooseText}>

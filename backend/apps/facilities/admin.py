@@ -10,12 +10,14 @@ class FacilityAdmin(admin.ModelAdmin):
         "town",
         "county",
         "is_verified",
+        "is_open",
         "is_active",
     )
     list_filter = (
         "facility_type",
         "county",
         "is_verified",
+        "is_open",
         "is_active",
     )
     search_fields = (

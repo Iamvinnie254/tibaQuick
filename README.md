@@ -9,13 +9,13 @@ From the repository root, start PostgreSQL and prepare the backend:
 docker compose up -d
 cd backend
 python3 manage.py migrate
-python3 manage.py seed_demo_data
-python3 manage.py runserver 0.0.0.0:8000
+python3 manage.py seed_phase2
+python3 manage.py runserver 0.0.0.0:8010
 ```
 
-The seed command can be rerun safely. It creates a demo customer (`demo.customer` / `TibaQuickDemo123!`), a pharmacy, a hospital, a clinic, and three pharmacy medicine listings. These are development-only credentials and records.
+The seed command is idempotent and development-only. It creates a demo customer (`demo.customer` / `TibaQuickDemo123!`), fictional facilities, catalogue items, and pharmacy listings. Demo facilities are unverified and hidden from public discovery until an administrator verifies them.
 
-Set `EXPO_PUBLIC_API_URL` in `mobile/.env` to `http://<computer-lan-ip>:8000/api/v1` for a physical device. Android emulators can use `http://10.0.2.2:8000/api/v1`; local web and iOS simulators can use `http://127.0.0.1:8000/api/v1`. Start Expo from `mobile` with `npx expo start`.
+Set `EXPO_PUBLIC_API_URL` in `mobile/.env` to `http://<computer-lan-ip>:8010/api/v1` for a physical device. Android emulators can use `http://10.0.2.2:8010/api/v1`; local web and iOS simulators can use `http://127.0.0.1:8010/api/v1`. Start a development client from `mobile` with `npx expo start --dev-client --lan`. Permit inbound local-network access to ports 8010 (Django) and 8081 (Metro) in Windows Firewall when needed.
 
 ## milestones
 1. Milestone 1: Development environment

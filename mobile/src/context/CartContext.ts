@@ -1,4 +1,7 @@
 import { create } from "zustand";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { Platform } from "react-native";
+import * as SecureStore from "expo-secure-store";
 
 import type { FacilityMedicine } from "@/services/healthcare";
 
@@ -12,7 +15,7 @@ interface CartState {
   facilityName: string;
   items: CartItem[];
 
-  addItem: (listing: FacilityMedicine) => void;
+  addItem: (listing: FacilityMedicine, replaceFacilityCart?: boolean) => "added" | "needs-confirmation";
   removeItem: (listingId: number) => void;
   changeQuantity: (listingId: number, quantity: number) => void;
   clearCart: () => void;
@@ -21,16 +24,39 @@ interface CartState {
   subtotal: () => number;
 }
 
-export const useCart = create<CartState>((set, get) => ({
+const cartStorage: StateStorage = {
+  getItem: (key) =>
+    Platform.OS === "web"
+      ? globalThis.localStorage.getItem(key)
+      : SecureStore.getItemAsync(key),
+  setItem: (key, value) =>
+    Platform.OS === "web"
+      ? globalThis.localStorage.setItem(key, value)
+      : SecureStore.setItemAsync(key, value),
+  removeItem: (key) =>
+    Platform.OS === "web"
+      ? globalThis.localStorage.removeItem(key)
+      : SecureStore.deleteItemAsync(key),
+};
+
+export const useCart = create<CartState>()(persist((set, get) => ({
   facilityId: null,
   facilityName: "",
   items: [],
 
-  addItem: (listing) => {
+  addItem: (listing, replaceFacilityCart = false) => {
+    if (
+      get().facilityId !== null &&
+      get().facilityId !== listing.facility &&
+      !replaceFacilityCart
+    ) {
+      return "needs-confirmation";
+    }
+
     set((state) => {
       // One order is fulfilled by one pharmacy.
       const currentItems =
-        state.facilityId !== null && state.facilityId !== listing.facility
+        replaceFacilityCart && state.facilityId !== null && state.facilityId !== listing.facility
           ? []
           : state.items;
 
@@ -65,6 +91,7 @@ export const useCart = create<CartState>((set, get) => ({
         ],
       };
     });
+    return "added";
   },
 
   removeItem: (listingId) => {
@@ -110,5 +137,13 @@ export const useCart = create<CartState>((set, get) => ({
     get().items.reduce(
       (total, item) => total + Number(item.listing.price) * item.quantity,
       0,
-    ),
+  ),
+}), {
+  name: "tibaquick-cart-v1",
+  storage: createJSONStorage(() => cartStorage),
+  partialize: (state) => ({
+    facilityId: state.facilityId,
+    facilityName: state.facilityName,
+    items: state.items,
+  }),
 }));
