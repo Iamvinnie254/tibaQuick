@@ -29,6 +29,7 @@ urlpatterns = [
     ),
     path("api/v1/auth/", include("apps.users.urls")),
     path("api/v1/facilities/", include("apps.facilities.urls")),
+    path("api/v1/facilities/", include("apps.pharmacy.facility_urls")),
     path("api/v1/catalog/", include("apps.catalog.urls")),
     path("api/v1/orders/", include("apps.orders.urls")),
     path("api/v1/pharmacy/", include("apps.pharmacy.urls")),

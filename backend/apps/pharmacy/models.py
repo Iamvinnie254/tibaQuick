@@ -61,6 +61,7 @@ class PharmacyApplication(models.Model):
         default=Status.DRAFT,
         db_index=True,
     )
+    submitted_at = models.DateTimeField(null=True, blank=True)
     review_note = models.TextField(blank=True)
     reviewed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -238,6 +239,7 @@ class Notification(models.Model):
     related_object_type = models.CharField(max_length=50, blank=True)
     related_object_id = models.PositiveIntegerField(null=True, blank=True)
     is_read = models.BooleanField(default=False, db_index=True)
+    read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:

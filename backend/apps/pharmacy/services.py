@@ -83,6 +83,7 @@ def change_stock(
             raise ValidationError({"quantity": "Insufficient stock for this movement."})
 
     listing.stock_quantity = new_quantity
+    listing.updated_by = actor
     if movement_type == InventoryMovement.Type.STOCK_RECEIVED:
         listing.last_restocked_at = timezone.now()
     if new_quantity > 0:
@@ -93,7 +94,7 @@ def change_stock(
         InventoryMovement.Type.STOCK_CORRECTION,
     }:
         listing.is_available = False
-    update_fields = ["stock_quantity", "is_available", "updated_at"]
+    update_fields = ["stock_quantity", "is_available", "updated_by", "updated_at"]
     if movement_type == InventoryMovement.Type.STOCK_RECEIVED:
         update_fields.append("last_restocked_at")
     listing.save(update_fields=update_fields)
@@ -133,12 +134,14 @@ def operational_order_transition(order, actor, target_status, reason=""):
     from apps.orders.models import Order
 
     transitions = {
-        Order.Status.PENDING: {Order.Status.ACCEPTED, Order.Status.REJECTED},
+        Order.Status.PENDING: {Order.Status.ACCEPTED, Order.Status.REJECTED, Order.Status.CANCELLED},
         Order.Status.ACCEPTED: {Order.Status.PREPARING},
         Order.Status.PREPARING: {Order.Status.READY_FOR_DISPATCH},
         Order.Status.READY_FOR_DISPATCH: {Order.Status.OUT_FOR_DELIVERY},
         Order.Status.OUT_FOR_DELIVERY: {Order.Status.DELIVERED},
     }
+    if target_status == Order.Status.CANCELLED and order.status not in {Order.Status.PENDING}:
+        raise ValidationError({"status": "Only pending orders may be cancelled by pharmacy staff."})
     if target_status not in transitions.get(order.status, set()):
         raise ValidationError({"status": f"Cannot move an order from {order.status} to {target_status}."})
     if target_status == Order.Status.REJECTED and not reason.strip():

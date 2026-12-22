@@ -27,4 +27,16 @@ The pharmacy API is rooted at `/api/v1/pharmacy/`. Every request requires a JWT 
 
 ## Development seed
 
-Run `python manage.py seed_phase3` with `DEBUG=True`. It is idempotent and runs the Phase 2 seed first. It creates a fictional approved demonstration pharmacy, staff roles, listings, a submitted application, and a notification. Demo accounts use `phase3-owner@example.test`, `phase3-manager@example.test`, `phase3-pharmacist@example.test`, and `phase3-inventory@example.test`, all with password `DemoOnly-Phase3-ChangeMe!`. These credentials must not be used outside local development.
+Run `python manage.py seed_phase3` with `DEBUG=True`. It is idempotent and never resets existing listing quantities. It creates two fictional approved pharmacies, owner/manager/pharmacist/inventory-clerk memberships, low/out-of-stock listings, orders across seven states, pending and approved private prescription samples, submitted and approved applications, notifications, movement history, and audit activity.
+
+All Phase 3 demo accounts use `DemoOnly-Phase3-ChangeMe!` in local development:
+
+- Owner: `phase3-owner@example.test`
+- Second pharmacy owner: `phase3-owner-north@example.test`
+- Manager: `phase3-manager@example.test`
+- Pharmacist: `phase3-pharmacist@example.test`
+- Inventory clerk: `phase3-inventory@example.test`
+- Customer: `phase3-customer@example.test`
+- Platform reviewer: `phase3-platform@example.test`
+
+Never use these accounts or passwords in production. The local email backend writes invitations to the Django console; configure a real email backend and sender before deploying.

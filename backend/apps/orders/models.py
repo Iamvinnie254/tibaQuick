@@ -26,6 +26,7 @@ def prescription_upload_path(instance, filename):
 class Prescription(models.Model):
     class Status(models.TextChoices):
         PENDING = "PENDING", "Pending review"
+        UNDER_REVIEW = "UNDER_REVIEW", "Under review"
         APPROVED = "APPROVED", "Approved"
         REJECTED = "REJECTED", "Rejected"
 
