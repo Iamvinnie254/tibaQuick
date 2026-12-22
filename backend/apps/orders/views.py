@@ -1,10 +1,12 @@
 from django.db import transaction
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 
 from rest_framework import generics, permissions, status
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from api.pagination import StandardPageNumberPagination
 
 from .models import Prescription, Order, OrderItem
 from .serializers import (
@@ -18,6 +20,7 @@ class PrescriptionListCreateView(generics.ListCreateAPIView):
     serializer_class = PrescriptionSerializer
     permission_classes = [permissions.IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser]
+    pagination_class = StandardPageNumberPagination
 
     def get_queryset(self):
         return Prescription.objects.filter(user=self.request.user).order_by(
@@ -36,8 +39,33 @@ class PrescriptionDetailView(generics.RetrieveAPIView):
         return Prescription.objects.filter(user=self.request.user)
 
 
+class PrescriptionFileView(generics.GenericAPIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = Prescription.objects.select_related("user", "facility")
+        user = self.request.user
+        if user.is_superuser:
+            return queryset
+        profile = getattr(user, "profile", None)
+        if profile and profile.role == "PLATFORM_ADMIN":
+            return queryset
+        if profile and profile.role in {"PHARMACIST", "PHARMACY_ADMIN"}:
+            return queryset.filter(facility__in=profile.assigned_facilities.all())
+        return queryset.filter(user=user)
+
+    def get(self, request, pk):
+        prescription = get_object_or_404(self.get_queryset(), pk=pk)
+        return FileResponse(
+            prescription.file.open("rb"),
+            as_attachment=True,
+            filename=prescription.original_filename or "prescription",
+        )
+
+
 class OrderListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
+    pagination_class = StandardPageNumberPagination
 
     def get_queryset(self):
         return (
@@ -96,6 +124,8 @@ class CancelOrderView(APIView):
 
         for item in items:
             listing = item.listing
+            if listing is None:
+                continue
             listing.stock_quantity += item.quantity
             listing.is_available = True
             listing.save(

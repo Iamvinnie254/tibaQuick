@@ -5,7 +5,7 @@ from .models import Medicine, MedicineCategory, FacilityMedicine
 
 @admin.register(MedicineCategory)
 class MedicineCategoryAdmin(admin.ModelAdmin):
-    list_display = ("name", "is_active")
+    list_display = ("name", "slug", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name",)
 

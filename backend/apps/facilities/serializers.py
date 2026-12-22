@@ -27,6 +27,7 @@ class FacilitySerializer(serializers.ModelSerializer):
             "opening_time",
             "closing_time",
             "operating_hours",
+            "is_open",
             "image",
             "is_verified",
         ]

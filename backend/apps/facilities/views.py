@@ -3,6 +3,7 @@ from math import asin, cos, radians, sin, sqrt
 from django.db.models import Q
 from rest_framework import generics, permissions
 from rest_framework.exceptions import ValidationError
+from api.pagination import StandardPageNumberPagination
 
 from .models import Facility
 from .serializers import FacilitySerializer
@@ -11,9 +12,10 @@ from .serializers import FacilitySerializer
 class FacilityListView(generics.ListAPIView):
     serializer_class = FacilitySerializer
     permission_classes = [permissions.AllowAny]
+    pagination_class = StandardPageNumberPagination
 
     def get_queryset(self):
-        queryset = Facility.objects.filter(is_active=True)
+        queryset = Facility.objects.filter(is_active=True, is_verified=True)
 
         facility_type = self.request.query_params.get("type")
         county = self.request.query_params.get("county")
@@ -107,4 +109,4 @@ class FacilityListView(generics.ListAPIView):
 class FacilityDetailView(generics.RetrieveAPIView):
     serializer_class = FacilitySerializer
     permission_classes = [permissions.AllowAny]
-    queryset = Facility.objects.filter(is_active=True)
+    queryset = Facility.objects.filter(is_active=True, is_verified=True)

@@ -1,5 +1,6 @@
 import { router } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   ActivityIndicator,
   Pressable,
@@ -25,34 +26,25 @@ const FILTERS: { label: string; value: FacilityType | "" }[] = [
 ];
 
 export default function ExploreScreen() {
-  const [facilities, setFacilities] = useState<Facility[]>([]);
   const [filter, setFilter] = useState<FacilityType | "">("");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
-  const loadFacilities = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
-    try {
-      const result = await getFacilities({
+  const facilitiesQuery = useQuery({
+    queryKey: ["facilities", filter, debouncedSearch],
+    queryFn: () =>
+      getFacilities({
         type: filter || undefined,
-        search: search.trim() || undefined,
-      });
-
-      setFacilities(result);
-    } catch (err: any) {
-      setError(err?.message || "Unable to load healthcare facilities.");
-    } finally {
-      setLoading(false);
-    }
-  }, [filter, search]);
+        search: debouncedSearch || undefined,
+      }),
+  });
 
   useEffect(() => {
-    const timer = setTimeout(loadFacilities, 300);
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
     return () => clearTimeout(timer);
-  }, [loadFacilities]);
+  }, [search]);
+
+  const facilities: Facility[] = facilitiesQuery.data ?? [];
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -98,22 +90,26 @@ export default function ExploreScreen() {
 
         <View style={styles.resultsHeader}>
           <Text style={styles.resultsTitle}>Available facilities</Text>
-          <Pressable onPress={loadFacilities}>
+          <Pressable onPress={() => void facilitiesQuery.refetch()}>
             <Text style={styles.refresh}>Refresh</Text>
           </Pressable>
         </View>
 
-        {loading ? (
+        {facilitiesQuery.isPending ? (
           <ActivityIndicator
             size="large"
             color="#087E70"
             style={styles.loader}
           />
-        ) : error ? (
+        ) : facilitiesQuery.isError ? (
           <View style={styles.empty}>
             <Text style={styles.emptyTitle}>Unable to load facilities</Text>
-            <Text style={styles.emptyText}>{error}</Text>
-            <Pressable onPress={loadFacilities} style={styles.retry}>
+            <Text style={styles.emptyText}>
+              {facilitiesQuery.error instanceof Error
+                ? facilitiesQuery.error.message
+                : "Unable to load healthcare facilities."}
+            </Text>
+            <Pressable onPress={() => void facilitiesQuery.refetch()} style={styles.retry}>
               <Text style={styles.retryText}>Try again</Text>
             </Pressable>
           </View>
@@ -164,6 +160,14 @@ export default function ExploreScreen() {
 
                 <Text style={styles.facilityHours}>
                   {facility.operating_hours || "Contact facility for hours"}
+                </Text>
+                <Text
+                  style={[
+                    styles.openStatus,
+                    facility.is_open ? styles.open : styles.closed,
+                  ]}
+                >
+                  {facility.is_open ? "Open now" : "Closed now"}
                 </Text>
               </View>
 
@@ -260,6 +264,9 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   facilityHours: { color: "#71817D", fontSize: 10, marginTop: 4 },
+  openStatus: { fontSize: 10, fontWeight: "800", marginTop: 6 },
+  open: { color: "#087E70" },
+  closed: { color: "#A65B12" },
   chevron: { fontSize: 25, color: "#8A9995", marginLeft: 5 },
   empty: {
     padding: 25,

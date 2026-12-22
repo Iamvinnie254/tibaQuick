@@ -1,5 +1,6 @@
 from django.db.models import Q
 from rest_framework import generics, permissions
+from api.pagination import StandardPageNumberPagination
 
 from apps.facilities.models import Facility
 
@@ -14,12 +15,14 @@ from .serializers import (
 class MedicineCategoryListView(generics.ListAPIView):
     serializer_class = MedicineCategorySerializer
     permission_classes = [permissions.AllowAny]
+    pagination_class = StandardPageNumberPagination
     queryset = MedicineCategory.objects.filter(is_active=True)
 
 
 class MedicineListView(generics.ListAPIView):
     serializer_class = MedicineSerializer
     permission_classes = [permissions.AllowAny]
+    pagination_class = StandardPageNumberPagination
 
     def get_queryset(self):
         queryset = Medicine.objects.filter(is_active=True).select_related("category")
@@ -33,6 +36,7 @@ class MedicineListView(generics.ListAPIView):
                 Q(name__icontains=search)
                 | Q(generic_name__icontains=search)
                 | Q(brand_name__icontains=search)
+                | Q(strength__icontains=search)
                 | Q(description__icontains=search)
             )
 
@@ -45,13 +49,21 @@ class MedicineListView(generics.ListAPIView):
         return queryset
 
 
+class MedicineDetailView(generics.RetrieveAPIView):
+    serializer_class = MedicineSerializer
+    permission_classes = [permissions.AllowAny]
+    queryset = Medicine.objects.filter(is_active=True).select_related("category")
+
+
 class FacilityMedicineListView(generics.ListAPIView):
     serializer_class = FacilityMedicineSerializer
     permission_classes = [permissions.AllowAny]
+    pagination_class = StandardPageNumberPagination
 
     def get_queryset(self):
         queryset = FacilityMedicine.objects.filter(
             facility__is_active=True,
+            facility__is_verified=True,
             medicine__is_active=True,
             is_available=True,
             stock_quantity__gt=0,
@@ -82,6 +94,7 @@ class FacilityMedicineDetailView(generics.RetrieveAPIView):
 
     queryset = FacilityMedicine.objects.filter(
         facility__is_active=True,
+        facility__is_verified=True,
         medicine__is_active=True,
         is_available=True,
         stock_quantity__gt=0,

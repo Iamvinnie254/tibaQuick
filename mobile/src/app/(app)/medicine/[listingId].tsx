@@ -68,7 +68,29 @@ export default function MedicineDetailScreen() {
   const medicine = listing.medicine;
 
   function handleAdd() {
-    addItem(listing!);
+    const result = addItem(listing!);
+
+    if (result === "needs-confirmation") {
+      Alert.alert(
+        "Switch pharmacy?",
+        `Your current cart from another pharmacy will be replaced with items from ${listing!.facility_name}.`,
+        [
+          { text: "Keep current cart", style: "cancel" },
+          {
+            text: "Replace cart",
+            style: "destructive",
+            onPress: () => {
+              addItem(listing!, true);
+              Alert.alert("Added to cart", `${medicine.name} has been added.`, [
+                { text: "Continue shopping", onPress: () => router.back() },
+                { text: "View cart", onPress: () => router.push("/(app)/cart") },
+              ]);
+            },
+          },
+        ],
+      );
+      return;
+    }
 
     Alert.alert(
       "Added to cart",
@@ -130,7 +152,14 @@ export default function MedicineDetailScreen() {
               This medicine can only be ordered after the pharmacy has reviewed
               and approved your prescription.
             </Text>
-            <Pressable onPress={() => router.push("/(app)/prescriptions")}>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: "/(app)/prescriptions",
+                  params: { facilityId: String(listing!.facility) },
+                })
+              }
+            >
               <Text style={styles.warningLink}>Upload prescription</Text>
             </Pressable>
           </View>

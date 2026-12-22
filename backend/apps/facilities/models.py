@@ -38,6 +38,9 @@ class Facility(models.Model):
     opening_time = models.TimeField(null=True, blank=True)
     closing_time = models.TimeField(null=True, blank=True)
     operating_hours = models.CharField(max_length=255, blank=True)
+    # This is an operator-maintained status. It is deliberately independent
+    # from the free-form operating-hours description.
+    is_open = models.BooleanField(default=False, db_index=True)
 
     image = models.ImageField(
         upload_to="facilities/",

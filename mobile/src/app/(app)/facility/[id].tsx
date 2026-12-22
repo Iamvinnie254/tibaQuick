@@ -108,6 +108,14 @@ export default function FacilityDetailScreen() {
 
           <Text style={styles.name}>{facility.name}</Text>
           <Text style={styles.type}>{facility.facility_type_display}</Text>
+          <Text
+            style={[
+              styles.openStatus,
+              facility.is_open ? styles.open : styles.closed,
+            ]}
+          >
+            {facility.is_open ? "Open now" : "Closed now"}
+          </Text>
 
           {facility.is_verified && (
             <Text style={styles.verified}>Verified facility</Text>
@@ -246,6 +254,9 @@ const styles = StyleSheet.create({
   iconText: { fontSize: 22, fontWeight: "900", color: "#087E70" },
   name: { fontSize: 22, fontWeight: "800", color: "#142A27" },
   type: { color: "#087E70", fontSize: 12, marginTop: 5 },
+  openStatus: { fontSize: 11, fontWeight: "800", marginTop: 7 },
+  open: { color: "#087E70" },
+  closed: { color: "#A65B12" },
   verified: {
     alignSelf: "flex-start",
     color: "#087E70",

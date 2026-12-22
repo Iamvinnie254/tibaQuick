@@ -1,11 +1,16 @@
 from django.db import models
+from django.utils import timezone
+from django.utils.text import slugify
 from apps.facilities.models import Facility
 
 
 class MedicineCategory(models.Model):
     name = models.CharField(max_length=100, unique=True)
+    slug = models.SlugField(max_length=120, unique=True, blank=True, null=True)
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["name"]
@@ -13,6 +18,17 @@ class MedicineCategory(models.Model):
 
     def __str__(self):
         return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base_slug = slugify(self.name) or "category"
+            candidate = base_slug
+            counter = 1
+            while MedicineCategory.objects.filter(slug=candidate).exclude(pk=self.pk).exists():
+                counter += 1
+                candidate = f"{base_slug}-{counter}"
+            self.slug = candidate
+        super().save(*args, **kwargs)
 
 
 class Medicine(models.Model):
@@ -68,6 +84,7 @@ class FacilityMedicine(models.Model):
     stock_quantity = models.PositiveIntegerField(default=0)
 
     is_available = models.BooleanField(default=True)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -76,6 +93,10 @@ class FacilityMedicine(models.Model):
             models.UniqueConstraint(
                 fields=["facility", "medicine"],
                 name="unique_facility_medicine",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(price__gt=0),
+                name="facility_medicine_price_positive",
             ),
         ]
         indexes = [
