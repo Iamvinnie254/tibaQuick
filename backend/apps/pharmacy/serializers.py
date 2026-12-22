@@ -31,8 +31,9 @@ class PharmacyApplicationSerializer(serializers.ModelSerializer):
             "pharmacy_license_number", "contact_person", "phone", "email", "address",
             "town", "county", "description", "supporting_document", "status",
             "review_note", "reviewed_at", "facility_id", "created_at", "updated_at",
+            "submitted_at",
         ]
-        read_only_fields = ["id", "status", "review_note", "reviewed_at", "facility_id", "created_at", "updated_at"]
+        read_only_fields = ["id", "status", "review_note", "reviewed_at", "facility_id", "created_at", "updated_at", "submitted_at"]
 
     def validate_supporting_document(self, file):
         if file.size > 10 * 1024 * 1024:
@@ -67,11 +68,19 @@ class FacilityStaffSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="user.username", read_only=True)
     email = serializers.EmailField(source="user.email", read_only=True)
     facility_name = serializers.CharField(source="facility.name", read_only=True)
+    invited_by_email = serializers.EmailField(source="invited_by.email", read_only=True, allow_null=True)
 
     class Meta:
         model = FacilityStaff
-        fields = ["id", "facility", "facility_name", "user", "username", "email", "staff_role", "is_active", "joined_at", "created_at"]
+        fields = ["id", "facility", "facility_name", "user", "username", "email", "staff_role", "is_active", "invited_by_email", "joined_at", "created_at"]
         read_only_fields = ["id", "user", "joined_at", "created_at"]
+
+
+class FacilitySettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Facility
+        fields = ["id", "name", "description", "phone_number", "email", "address", "town", "county", "operating_hours", "is_open"]
+        read_only_fields = ["id"]
 
 
 class StaffInvitationCreateSerializer(serializers.Serializer):
@@ -209,7 +218,7 @@ class PrescriptionDecisionSerializer(serializers.Serializer):
 class NotificationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Notification
-        fields = ["id", "facility", "notification_type", "title", "message", "related_object_type", "related_object_id", "is_read", "created_at"]
+        fields = ["id", "facility", "notification_type", "title", "message", "related_object_type", "related_object_id", "is_read", "read_at", "created_at"]
         read_only_fields = fields
 
 

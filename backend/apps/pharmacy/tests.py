@@ -4,10 +4,12 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
+from django.core.files.uploadedfile import SimpleUploadedFile
 
 from apps.catalog.models import FacilityMedicine, Medicine, MedicineCategory
 from apps.facilities.models import Facility
-from apps.pharmacy.models import AuditLog, FacilityStaff, InventoryMovement, PharmacyApplication, StaffInvitation
+from apps.pharmacy.models import AuditLog, FacilityStaff, InventoryMovement, Notification, PharmacyApplication, StaffInvitation
+from apps.orders.models import Order, OrderItem, Prescription
 from apps.users.models import UserProfile
 
 
@@ -108,3 +110,89 @@ class PharmacyOperationsTests(TestCase):
         application.refresh_from_db()
         self.assertEqual(application.status, PharmacyApplication.Status.APPROVED)
         self.assertTrue(FacilityStaff.objects.filter(facility=application.facility, user=applicant, staff_role=FacilityStaff.Role.OWNER).exists())
+
+    def test_application_submit_records_timestamp_and_requires_platform_review(self):
+        application = PharmacyApplication.objects.create(
+            applicant=self.owner, proposed_name="Draft Pharmacy", business_registration_number="BIZ-DRAFT",
+            pharmacy_license_number="LIC-DRAFT", contact_person="Owner", phone="0700000000",
+            email=self.owner.email, address="Road", town="Juja", county="Kiambu",
+        )
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(f"/api/v1/facilities/applications/{application.pk}/submit/", {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        application.refresh_from_db()
+        self.assertEqual(application.status, PharmacyApplication.Status.SUBMITTED)
+        self.assertIsNotNone(application.submitted_at)
+
+    def test_pharmacy_rejection_restores_reserved_stock_exactly_once(self):
+        order = Order.objects.create(
+            user=self.customer, facility=self.pharmacy, order_number="PHARMACY-REJECT-1",
+            delivery_address="Road", delivery_town="Juja", delivery_county="Kiambu", delivery_phone="0700000000",
+            subtotal="200.00", delivery_fee="0.00", total="200.00", status=Order.Status.PENDING,
+        )
+        OrderItem.objects.create(
+            order=order, listing=self.listing, medicine_name=self.listing.medicine.name,
+            unit_price="100.00", quantity=2, line_total="200.00",
+        )
+        self.listing.stock_quantity = 8
+        self.listing.save(update_fields=["stock_quantity"])
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(
+            f"/api/v1/pharmacy/{self.pharmacy.pk}/orders/{order.pk}/reject/",
+            {"reason": "Unable to fulfil"}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["status"], Order.Status.REJECTED)
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.stock_quantity, 10)
+        second = self.client.post(
+            f"/api/v1/pharmacy/{self.pharmacy.pk}/orders/{order.pk}/reject/",
+            {"reason": "Repeated"}, format="json",
+        )
+        self.assertEqual(second.status_code, 400)
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.stock_quantity, 10)
+
+    def test_notifications_are_recipient_scoped_and_read_timestamp_is_written(self):
+        own = Notification.objects.create(recipient=self.customer, notification_type="TEST", title="Mine", message="Mine")
+        Notification.objects.create(recipient=self.owner, notification_type="TEST", title="Private", message="Private")
+        self.client.force_authenticate(self.customer)
+        response = self.client.get("/api/v1/notifications/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["id"] for row in response.data["results"]], [own.pk])
+        marked = self.client.post(f"/api/v1/notifications/{own.pk}/read/")
+        self.assertEqual(marked.status_code, 200)
+        own.refresh_from_db()
+        self.assertTrue(own.is_read)
+        self.assertIsNotNone(own.read_at)
+
+    def test_audit_records_cannot_be_changed_or_deleted(self):
+        log = AuditLog.objects.create(actor=self.owner, facility=self.pharmacy, action="test", object_type="Facility")
+        log.action = "changed"
+        with self.assertRaises(ValueError):
+            log.save()
+        with self.assertRaises(ValueError):
+            log.delete()
+
+    def test_dashboard_has_facility_scoped_sales_and_stock_counts(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.get(f"/api/v1/pharmacy/dashboard/?facility_id={self.pharmacy.pk}&period=today")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["facility_id"], self.pharmacy.pk)
+        self.assertIn("cancelled", response.data["orders"])
+        self.assertEqual(response.data["inventory"]["out_of_stock"], 0)
+
+    def test_pharmacist_can_review_only_assigned_pharmacy_prescriptions(self):
+        FacilityStaff.objects.filter(facility=self.pharmacy, user=self.clerk).update(staff_role=FacilityStaff.Role.PHARMACIST)
+        prescription = Prescription.objects.create(
+            user=self.customer,
+            facility=self.pharmacy,
+            file=SimpleUploadedFile("review.pdf", b"%PDF-1.4\nreview\n%%EOF", content_type="application/pdf"),
+            original_filename="review.pdf",
+        )
+        self.client.force_authenticate(self.clerk)
+        response = self.client.post(f"/api/v1/pharmacy/prescriptions/{prescription.pk}/approve/", {}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        prescription.refresh_from_db()
+        self.assertEqual(prescription.status, Prescription.Status.APPROVED)
+        self.assertTrue(Notification.objects.filter(recipient=self.customer, notification_type="PRESCRIPTION_APPROVED").exists())

@@ -93,8 +93,19 @@ class PrescriptionSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         file = validated_data["file"]
         validated_data["original_filename"] = file.name.replace("\\", "/").rsplit("/", 1)[-1][:255]
-
-        return super().create(validated_data)
+        prescription = super().create(validated_data)
+        actor = self.context["request"].user
+        if prescription.facility_id:
+            audit(actor, "prescription.submitted", "Prescription", prescription.pk, prescription.facility)
+            notify_facility_staff(
+                prescription.facility,
+                "PRESCRIPTION_SUBMITTED",
+                "Prescription review required",
+                f"A prescription was submitted by {actor.username}.",
+                prescription,
+                roles={"OWNER", "PHARMACY_MANAGER", "PHARMACIST"},
+            )
+        return prescription
 
 
 class OrderItemReadSerializer(serializers.ModelSerializer):

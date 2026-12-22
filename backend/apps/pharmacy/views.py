@@ -32,6 +32,7 @@ from .serializers import (
     ApplicationDecisionSerializer,
     AuditLogSerializer,
     FacilityStaffSerializer,
+    FacilitySettingsSerializer,
     InventoryListingCreateSerializer,
     InventoryListingSerializer,
     InventoryListingUpdateSerializer,
@@ -96,13 +97,32 @@ class SubmitApplicationView(APIView):
         if application.status not in {PharmacyApplication.Status.DRAFT, PharmacyApplication.Status.REJECTED}:
             raise ValidationError({"status": "This application cannot be submitted in its current state."})
         application.status = PharmacyApplication.Status.SUBMITTED
+        application.submitted_at = timezone.now()
         application.review_note = ""
         application.reviewed_by = None
         application.reviewed_at = None
-        application.save(update_fields=["status", "review_note", "reviewed_by", "reviewed_at", "updated_at"])
+        application.save(update_fields=["status", "submitted_at", "review_note", "reviewed_by", "reviewed_at", "updated_at"])
         audit(request.user, "pharmacy_application.submitted", "PharmacyApplication", pk)
         for admin_user in User.objects.filter(Q(is_superuser=True) | Q(profile__role="PLATFORM_ADMIN")).distinct():
             notify(admin_user, "PHARMACY_APPLICATION", "Pharmacy application submitted", application.proposed_name, obj=application)
+        notify(request.user, "PHARMACY_APPLICATION_SUBMITTED", "Application submitted", f"{application.proposed_name} is waiting for platform review.", obj=application)
+        return Response(PharmacyApplicationSerializer(application).data)
+
+
+class StartApplicationReviewView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        if not is_platform_admin(request.user):
+            raise PermissionDenied("Only platform administrators may review applications.")
+        application = get_object_or_404(PharmacyApplication.objects.select_for_update(), pk=pk)
+        if application.status != PharmacyApplication.Status.SUBMITTED:
+            raise ValidationError({"status": "Only submitted applications can enter review."})
+        application.status = PharmacyApplication.Status.UNDER_REVIEW
+        application.save(update_fields=["status", "updated_at"])
+        audit(request.user, "pharmacy_application.under_review", "PharmacyApplication", pk)
+        notify(application.applicant, "PHARMACY_APPLICATION_UNDER_REVIEW", "Application under review", f"The application for {application.proposed_name} is now under review.", application, application)
         return Response(PharmacyApplicationSerializer(application).data)
 
 
@@ -181,7 +201,7 @@ class StaffListCreateView(generics.ListAPIView):
     pagination_class = StandardPageNumberPagination
 
     def get_queryset(self):
-        facility_id = self.request.query_params.get("facility_id")
+        facility_id = self.kwargs.get("facility_id") or self.request.query_params.get("facility_id")
         if not facility_id:
             raise ValidationError({"facility_id": "This query parameter is required."})
         facility = get_object_or_404(Facility, pk=facility_id, facility_type=Facility.FacilityType.PHARMACY)
@@ -196,7 +216,7 @@ class StaffInvitationListCreateView(generics.ListCreateAPIView):
     pagination_class = StandardPageNumberPagination
 
     def get_queryset(self):
-        facility_id = self.request.query_params.get("facility_id")
+        facility_id = self.kwargs.get("facility_id") or self.request.query_params.get("facility_id")
         queryset = StaffInvitation.objects.select_related("facility", "invited_by")
         if is_platform_admin(self.request.user):
             return queryset.filter(facility_id=facility_id) if facility_id else queryset
@@ -208,7 +228,10 @@ class StaffInvitationListCreateView(generics.ListCreateAPIView):
         return queryset.filter(facility=facility)
 
     def create(self, request, *args, **kwargs):
-        input_serializer = StaffInvitationCreateSerializer(data=request.data)
+        incoming = request.data.copy()
+        if self.kwargs.get("facility_id"):
+            incoming["facility_id"] = self.kwargs["facility_id"]
+        input_serializer = StaffInvitationCreateSerializer(data=incoming)
         input_serializer.is_valid(raise_exception=True)
         data = input_serializer.validated_data
         facility = data["facility"]
@@ -232,7 +255,10 @@ class StaffInvitationListCreateView(generics.ListCreateAPIView):
         except IntegrityError:
             raise ValidationError({"email": "A pending invitation already exists for this email."})
         result = StaffInvitationSerializer(invitation).data
-        acceptance_url = f"tibaquick://pharmacy/accept-invitation?id={invitation.pk}&token={raw_token}"
+        invited_user = User.objects.filter(email__iexact=invitation.email).first()
+        if invited_user:
+            notify(invited_user, "STAFF_INVITATION", "Pharmacy staff invitation", f"You were invited to join {facility.name} as {invitation.get_staff_role_display()}.", facility, invitation)
+        acceptance_url = f"mobile://pharmacy/accept-invitation?id={invitation.pk}&token={raw_token}"
         send_mail(
             subject=f"Invitation to join {facility.name}",
             message=(
@@ -287,11 +313,43 @@ class AcceptInvitationView(APIView):
         return Response(FacilityStaffSerializer(membership).data)
 
 
+class AcceptInvitationByTokenView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = InvitationAcceptSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        digest = StaffInvitation.digest(serializer.validated_data["token"])
+        invitation = get_object_or_404(StaffInvitation.objects.select_for_update(), token_hash=digest)
+        if invitation.status != StaffInvitation.Status.PENDING:
+            raise ValidationError({"invitation": "This invitation is no longer available."})
+        if invitation.expires_at <= timezone.now():
+            invitation.status = StaffInvitation.Status.EXPIRED
+            invitation.save(update_fields=["status"])
+            return Response({"detail": "This invitation has expired."}, status=status.HTTP_410_GONE)
+        if request.user.email.lower() != invitation.email.lower():
+            raise PermissionDenied("This invitation was sent to a different email address.")
+        membership, _ = FacilityStaff.objects.update_or_create(
+            facility=invitation.facility, user=request.user,
+            defaults={"staff_role": invitation.staff_role, "is_active": True, "invited_by": invitation.invited_by},
+        )
+        invitation.status = StaffInvitation.Status.ACCEPTED
+        invitation.accepted_by = request.user
+        invitation.accepted_at = timezone.now()
+        invitation.save(update_fields=["status", "accepted_by", "accepted_at"])
+        audit(request.user, "staff.invitation_accepted", "FacilityStaff", membership.pk, invitation.facility)
+        notify_facility_staff(invitation.facility, "STAFF_JOINED", "Staff invitation accepted", f"{request.user.username} joined the pharmacy.", membership)
+        return Response(FacilityStaffSerializer(membership).data)
+
+
 class RevokeInvitationView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
-    def post(self, request, pk):
+    def post(self, request, pk, **kwargs):
         invitation = get_object_or_404(StaffInvitation, pk=pk)
+        if self.kwargs.get("facility_id") and invitation.facility_id != self.kwargs["facility_id"]:
+            raise NotFound()
         if not has_facility_role(request.user, invitation.facility, STAFF_ADMIN):
             raise PermissionDenied()
         if invitation.status != StaffInvitation.Status.PENDING:
@@ -305,8 +363,10 @@ class RevokeInvitationView(APIView):
 class StaffMembershipDetailView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
-    def patch(self, request, pk):
+    def patch(self, request, pk, **kwargs):
         membership = get_object_or_404(FacilityStaff.objects.select_related("facility"), pk=pk)
+        if self.kwargs.get("facility_id") and membership.facility_id != self.kwargs["facility_id"]:
+            raise NotFound()
         if not has_facility_role(request.user, membership.facility, STAFF_ADMIN):
             raise PermissionDenied()
         if membership.staff_role == FacilityStaff.Role.OWNER:
@@ -314,12 +374,19 @@ class StaffMembershipDetailView(APIView):
         if "is_active" not in request.data or not isinstance(request.data["is_active"], bool):
             raise ValidationError({"is_active": "A boolean is required."})
         membership.is_active = request.data["is_active"]
-        membership.save(update_fields=["is_active", "updated_at"])
-        audit(request.user, "staff.membership_updated", "FacilityStaff", pk, membership.facility, {"is_active": membership.is_active})
+        previous_role = membership.staff_role
+        role = request.data.get("staff_role", membership.staff_role)
+        if role not in {FacilityStaff.Role.PHARMACY_MANAGER, FacilityStaff.Role.PHARMACIST, FacilityStaff.Role.INVENTORY_CLERK}:
+            raise ValidationError({"staff_role": "Select a permitted non-owner role."})
+        membership.staff_role = role
+        membership.save(update_fields=["staff_role", "is_active", "updated_at"])
+        audit(request.user, "staff.membership_updated", "FacilityStaff", pk, membership.facility, {"is_active": membership.is_active, "previous_role": previous_role, "staff_role": role})
         return Response(FacilityStaffSerializer(membership).data)
 
-    def delete(self, request, pk):
+    def delete(self, request, pk, **kwargs):
         membership = get_object_or_404(FacilityStaff.objects.select_related("facility"), pk=pk)
+        if self.kwargs.get("facility_id") and membership.facility_id != self.kwargs["facility_id"]:
+            raise NotFound()
         if not has_facility_role(request.user, membership.facility, STAFF_ADMIN):
             raise PermissionDenied()
         if membership.staff_role == FacilityStaff.Role.OWNER:
@@ -336,7 +403,7 @@ class FacilityScopedAPIView(APIView):
 
     def facility(self, request=None):
         request = request or self.request
-        facility_id = request.query_params.get("facility_id") or request.data.get("facility_id")
+        facility_id = request.query_params.get("facility_id") or request.data.get("facility_id") or getattr(self, "kwargs", {}).get("facility_id")
         memberships = active_memberships(request.user)
         if facility_id:
             facility = get_object_or_404(Facility, pk=facility_id, facility_type=Facility.FacilityType.PHARMACY)
@@ -352,6 +419,28 @@ class FacilityScopedAPIView(APIView):
         if not has_facility_role(request.user, facility, self.allowed_roles):
             raise PermissionDenied("You do not have this pharmacy permission.")
         return facility
+
+
+class PharmacyFacilitySettingsView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_facility(self, request, facility_id):
+        facility = get_object_or_404(Facility, pk=facility_id, facility_type=Facility.FacilityType.PHARMACY)
+        if not has_facility_role(request.user, facility, STAFF_ADMIN):
+            raise PermissionDenied()
+        return facility
+
+    def get(self, request, facility_id):
+        return Response(FacilitySettingsSerializer(self.get_facility(request, facility_id)).data)
+
+    def patch(self, request, facility_id):
+        facility = self.get_facility(request, facility_id)
+        serializer = FacilitySettingsSerializer(facility, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        previous = {key: getattr(facility, key) for key in serializer.validated_data}
+        facility = serializer.save()
+        audit(request.user, "facility.profile_updated", "Facility", facility.pk, facility, {"previous": previous, "new": serializer.validated_data})
+        return Response(FacilitySettingsSerializer(facility).data)
 
 
 class PharmacyDashboardView(FacilityScopedAPIView):
@@ -385,11 +474,12 @@ class PharmacyDashboardView(FacilityScopedAPIView):
         order_counts = {row["status"]: row["total"] for row in ranged.values("status").annotate(total=Count("id"))}
         fulfilled = ranged.filter(status=Order.Status.DELIVERED)
         sales = fulfilled.aggregate(order_value=Sum("total"), paid=Sum("total", filter=Q(payment_status=Order.PaymentStatus.PAID)), outstanding=Sum("total", filter=Q(payment_status__in=[Order.PaymentStatus.UNPAID, Order.PaymentStatus.PENDING])))
-        listings = FacilityMedicine.objects.filter(facility=facility, is_available=True)
-        inventory = listings.aggregate(active_listings=Count("id"), stock_units=Sum("stock_quantity"), low_stock=Count("id", filter=Q(stock_quantity__gt=0, stock_quantity__lte=F("reorder_level"))), out_of_stock=Count("id", filter=Q(stock_quantity=0)))
+        listings = FacilityMedicine.objects.filter(facility=facility)
+        inventory = listings.aggregate(active_listings=Count("id", filter=Q(is_available=True)), stock_units=Sum("stock_quantity"), low_stock=Count("id", filter=Q(stock_quantity__gt=0, stock_quantity__lte=F("reorder_level"))), out_of_stock=Count("id", filter=Q(stock_quantity=0)))
         prescription_counts = {row["status"]: row["total"] for row in Prescription.objects.filter(facility=facility).values("status").annotate(total=Count("id"))}
         return Response({
             "facility_id": facility.pk,
+            "facility_name": facility.name,
             "period": {"start_date": start_date.isoformat(), "end_date": end_date.isoformat()},
             "orders": {
                 "total": ranged.count(),
@@ -399,12 +489,39 @@ class PharmacyDashboardView(FacilityScopedAPIView):
                 "ready_for_dispatch": order_counts.get(Order.Status.READY_FOR_DISPATCH, 0),
                 "completed": order_counts.get(Order.Status.DELIVERED, 0),
                 "rejected": order_counts.get(Order.Status.REJECTED, 0),
+                "cancelled": order_counts.get(Order.Status.CANCELLED, 0),
             },
             "sales": {"fulfilled_order_value": sales["order_value"] or 0, "paid_sales": sales["paid"] or 0, "outstanding_cash_on_delivery": sales["outstanding"] or 0},
             "today_sales": orders.filter(status=Order.Status.DELIVERED, created_at__date=today).aggregate(total=Sum("total"))["total"] or 0,
             "inventory": {"active_listings": inventory["active_listings"] or 0, "stock_units": inventory["stock_units"] or 0, "low_stock": inventory["low_stock"] or 0, "out_of_stock": inventory["out_of_stock"] or 0},
             "prescriptions": {"pending": prescription_counts.get(Prescription.Status.PENDING, 0), "approved": prescription_counts.get(Prescription.Status.APPROVED, 0), "rejected": prescription_counts.get(Prescription.Status.REJECTED, 0)},
+            "recent_orders": OperationalOrderSerializer(orders.order_by("-created_at")[:5], many=True).data,
+            "recent_inventory_movements": InventoryMovementSerializer(InventoryMovement.objects.filter(facility=facility).select_related("listing__medicine", "performed_by")[:5], many=True).data,
         })
+
+
+class PharmacyDashboardSectionView(PharmacyDashboardView):
+    section = "sales"
+
+    def get(self, request):
+        data = super().get(request).data
+        if self.section == "sales":
+            return Response({"period": data["period"], "sales": data["sales"], "today_sales": data["today_sales"]})
+        if self.section == "orders":
+            return Response({"period": data["period"], "orders": data["orders"], "recent_orders": data["recent_orders"]})
+        return Response({"inventory": data["inventory"], "recent_inventory_movements": data["recent_inventory_movements"]})
+
+
+class PharmacyDashboardSalesView(PharmacyDashboardSectionView):
+    section = "sales"
+
+
+class PharmacyDashboardOrdersView(PharmacyDashboardSectionView):
+    section = "orders"
+
+
+class PharmacyDashboardInventoryView(PharmacyDashboardSectionView):
+    section = "inventory"
 
 
 class PharmacyInventoryView(generics.ListCreateAPIView):
@@ -417,6 +534,7 @@ class PharmacyInventoryView(generics.ListCreateAPIView):
         roles = INVENTORY_VIEW if self.request.method == "GET" else STAFF_ADMIN
         helper = FacilityScopedAPIView()
         helper.request = self.request
+        helper.kwargs = getattr(self, "kwargs", {})
         helper.allowed_roles = roles
         return helper.facility(self.request)
 
@@ -473,15 +591,17 @@ class PharmacyInventoryDetailView(APIView):
 
     def get_object(self, request, pk, roles):
         listing = get_object_or_404(FacilityMedicine.objects.select_related("facility", "medicine", "medicine__category"), pk=pk)
+        if self.kwargs.get("facility_id") and listing.facility_id != self.kwargs["facility_id"]:
+            raise NotFound()
         if not has_facility_role(request.user, listing.facility, roles):
             raise PermissionDenied()
         return listing
 
-    def get(self, request, pk):
+    def get(self, request, pk, **kwargs):
         listing = self.get_object(request, pk, INVENTORY_VIEW)
         return Response(InventoryListingSerializer(listing).data)
 
-    def patch(self, request, pk):
+    def patch(self, request, pk, **kwargs):
         listing = self.get_object(request, pk, STAFF_ADMIN)
         serializer = InventoryListingUpdateSerializer(listing, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -494,8 +614,10 @@ class PharmacyInventoryDetailView(APIView):
 class StockAdjustmentView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
-    def post(self, request, pk):
+    def post(self, request, pk, **kwargs):
         listing = get_object_or_404(FacilityMedicine.objects.select_related("facility"), pk=pk)
+        if self.kwargs.get("facility_id") and listing.facility_id != self.kwargs["facility_id"]:
+            raise NotFound()
         if not has_facility_role(request.user, listing.facility, INVENTORY_EDIT):
             raise PermissionDenied()
         serializer = StockAdjustmentSerializer(data=request.data)
@@ -513,6 +635,27 @@ class StockAdjustmentView(APIView):
         return Response({"listing": InventoryListingSerializer(updated).data, "movement": InventoryMovementSerializer(movement).data})
 
 
+class StockReceiptView(StockAdjustmentView):
+    def post(self, request, pk, **kwargs):
+        listing = get_object_or_404(FacilityMedicine.objects.select_related("facility"), pk=pk)
+        if self.kwargs.get("facility_id") and listing.facility_id != self.kwargs["facility_id"]:
+            raise NotFound()
+        if not has_facility_role(request.user, listing.facility, INVENTORY_EDIT):
+            raise PermissionDenied()
+        data = request.data.copy()
+        if not data.get("quantity"):
+            raise ValidationError({"quantity": "A positive received quantity is required."})
+        data["movement_type"] = InventoryMovement.Type.STOCK_RECEIVED
+        serializer = StockAdjustmentSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        updated, movement = change_stock(
+            listing_id=pk, actor=request.user, movement_type=InventoryMovement.Type.STOCK_RECEIVED,
+            quantity=values["quantity"], reason=values["reason"], reference=values.get("reference", ""),
+        )
+        return Response({"listing": InventoryListingSerializer(updated).data, "movement": InventoryMovementSerializer(movement).data})
+
+
 class InventoryMovementListView(generics.ListAPIView):
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = InventoryMovementSerializer
@@ -520,6 +663,8 @@ class InventoryMovementListView(generics.ListAPIView):
 
     def get_queryset(self):
         listing = get_object_or_404(FacilityMedicine.objects.select_related("facility"), pk=self.kwargs["pk"])
+        if self.kwargs.get("facility_id") and listing.facility_id != self.kwargs["facility_id"]:
+            raise NotFound()
         if not has_facility_role(self.request.user, listing.facility, INVENTORY_VIEW):
             raise PermissionDenied()
         return InventoryMovement.objects.filter(listing=listing).select_related("listing__medicine", "performed_by")
@@ -533,12 +678,16 @@ class PharmacyOrderListView(generics.ListAPIView):
     def get_queryset(self):
         facility_helper = FacilityScopedAPIView()
         facility_helper.request = self.request
+        facility_helper.kwargs = getattr(self, "kwargs", {})
         facility_helper.allowed_roles = ORDER_ROLES
         facility = facility_helper.facility(self.request)
         queryset = Order.objects.filter(facility=facility).select_related("user", "facility", "prescription").prefetch_related("items")
         status_filter = self.request.query_params.get("status")
         if status_filter:
             queryset = queryset.filter(status=status_filter)
+        search = self.request.query_params.get("search")
+        if search:
+            queryset = queryset.filter(Q(order_number__icontains=search) | Q(user__username__icontains=search) | Q(user__email__icontains=search))
         return queryset
 
 
@@ -547,14 +696,16 @@ class PharmacyOrderDetailView(APIView):
 
     def get_order(self, request, pk):
         order = get_object_or_404(Order.objects.select_related("facility", "user", "prescription").prefetch_related("items"), pk=pk)
+        if self.kwargs.get("facility_id") and order.facility_id != self.kwargs["facility_id"]:
+            raise NotFound()
         if not has_facility_role(request.user, order.facility, ORDER_ROLES):
             raise PermissionDenied()
         return order
 
-    def get(self, request, pk):
+    def get(self, request, pk, **kwargs):
         return Response(OperationalOrderSerializer(self.get_order(request, pk)).data)
 
-    def post(self, request, pk, action):
+    def post(self, request, pk, action, **kwargs):
         order = self.get_order(request, pk)
         role = membership_for(request.user, order.facility)
         if not is_platform_admin(request.user) and role not in ORDER_ROLES:
@@ -562,8 +713,11 @@ class PharmacyOrderDetailView(APIView):
         targets = {
             "accept": Order.Status.ACCEPTED,
             "reject": Order.Status.REJECTED,
+            "cancel": Order.Status.CANCELLED,
             "start-preparation": Order.Status.PREPARING,
+            "prepare": Order.Status.PREPARING,
             "ready-for-dispatch": Order.Status.READY_FOR_DISPATCH,
+            "ready": Order.Status.READY_FOR_DISPATCH,
         }
         if action not in targets:
             raise NotFound()
@@ -586,6 +740,7 @@ class PharmacyPrescriptionListView(generics.ListAPIView):
     def get_queryset(self):
         helper = FacilityScopedAPIView()
         helper.request = self.request
+        helper.kwargs = getattr(self, "kwargs", {})
         helper.allowed_roles = {FacilityStaff.Role.PHARMACIST}
         facility = helper.facility(self.request)
         queryset = Prescription.objects.filter(facility=facility).select_related("user", "facility", "reviewed_by")
@@ -598,11 +753,13 @@ class PharmacyPrescriptionDetailView(APIView):
 
     def get_prescription(self, request, pk):
         prescription = get_object_or_404(Prescription.objects.select_related("facility", "user"), pk=pk)
+        if self.kwargs.get("facility_id") and prescription.facility_id != self.kwargs["facility_id"]:
+            raise NotFound()
         if not prescription.facility_id or not has_facility_role(request.user, prescription.facility, {FacilityStaff.Role.PHARMACIST}):
             raise PermissionDenied()
         return prescription
 
-    def get(self, request, pk):
+    def get(self, request, pk, **kwargs):
         if self.kwargs.get("file_action"):
             return self.get_file(request, pk)
         return Response(PrescriptionReviewSerializer(self.get_prescription(request, pk)).data)
@@ -612,14 +769,24 @@ class PharmacyPrescriptionDetailView(APIView):
         return FileResponse(prescription.file.open("rb"), as_attachment=False, filename=prescription.original_filename or "prescription")
 
     @transaction.atomic
-    def post(self, request, pk, decision):
-        prescription = get_object_or_404(Prescription.objects.select_for_update().select_related("facility", "user"), pk=pk)
+    def post(self, request, pk, decision, **kwargs):
+        prescription = get_object_or_404(Prescription.objects.select_for_update(of=("self",)).select_related("facility", "user"), pk=pk)
+        if self.kwargs.get("facility_id") and prescription.facility_id != self.kwargs["facility_id"]:
+            raise NotFound()
         if not prescription.facility_id or not has_facility_role(request.user, prescription.facility, {FacilityStaff.Role.PHARMACIST}):
             raise PermissionDenied()
-        if decision not in {Prescription.Status.APPROVED, Prescription.Status.REJECTED}:
+        if decision not in {Prescription.Status.UNDER_REVIEW, Prescription.Status.APPROVED, Prescription.Status.REJECTED}:
             raise NotFound()
-        if prescription.status != Prescription.Status.PENDING:
-            raise ValidationError({"status": "Only pending prescriptions can be reviewed."})
+        if prescription.status not in {Prescription.Status.PENDING, Prescription.Status.UNDER_REVIEW}:
+            raise ValidationError({"status": "Only pending or in-review prescriptions can be reviewed."})
+        if decision == Prescription.Status.UNDER_REVIEW:
+            if prescription.status != Prescription.Status.PENDING:
+                raise ValidationError({"status": "This prescription is already being reviewed."})
+            prescription.status = decision
+            prescription.reviewed_by = request.user
+            prescription.save(update_fields=["status", "reviewed_by", "updated_at"])
+            audit(request.user, "prescription.under_review", "Prescription", pk, prescription.facility)
+            return Response(PrescriptionReviewSerializer(prescription).data)
         serializer = PrescriptionDecisionSerializer(data=request.data, context={"decision": decision})
         serializer.is_valid(raise_exception=True)
         prescription.status = decision
@@ -627,7 +794,7 @@ class PharmacyPrescriptionDetailView(APIView):
         prescription.reviewed_by = request.user
         prescription.reviewed_at = timezone.now()
         prescription.save(update_fields=["status", "review_note", "reviewed_by", "reviewed_at", "updated_at"])
-        audit(request.user, f"prescription.{decision.lower()}", "Prescription", pk, prescription.facility, {"review_note": prescription.review_note})
+        audit(request.user, f"prescription.{decision.lower()}", "Prescription", pk, prescription.facility)
         notify(prescription.user, f"PRESCRIPTION_{decision}", "Prescription reviewed", prescription.review_note or f"Your prescription was {decision.lower()}.", prescription.facility, prescription)
         return Response(PrescriptionReviewSerializer(prescription).data)
 
@@ -657,7 +824,8 @@ class MarkNotificationReadView(APIView):
         notification = get_object_or_404(Notification, pk=pk, recipient=request.user)
         if not notification.is_read:
             notification.is_read = True
-            notification.save(update_fields=["is_read"])
+            notification.read_at = timezone.now()
+            notification.save(update_fields=["is_read", "read_at"])
         return Response({"id": notification.pk, "is_read": True})
 
 
@@ -665,7 +833,7 @@ class MarkAllNotificationsReadView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
-        updated = Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True)
+        updated = Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True, read_at=timezone.now())
         return Response({"updated": updated})
 
 
@@ -677,6 +845,7 @@ class FacilityAuditLogListView(generics.ListAPIView):
     def get_queryset(self):
         helper = FacilityScopedAPIView()
         helper.request = self.request
+        helper.kwargs = getattr(self, "kwargs", {})
         helper.allowed_roles = STAFF_ADMIN | {FacilityStaff.Role.PHARMACIST}
         facility = helper.facility(self.request)
         return AuditLog.objects.filter(facility=facility).select_related("actor")
