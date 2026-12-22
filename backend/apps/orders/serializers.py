@@ -6,6 +6,8 @@ from rest_framework import serializers
 
 from apps.catalog.models import FacilityMedicine
 from apps.facilities.models import Facility
+from apps.pharmacy.models import InventoryMovement
+from apps.pharmacy.services import audit, change_stock, notify_facility_staff
 
 from .models import Prescription, Order, OrderItem
 
@@ -134,6 +136,11 @@ class OrderReadSerializer(serializers.ModelSerializer):
             "payment_method",
             "payment_status",
             "status",
+            "rejection_reason",
+            "accepted_at",
+            "preparing_at",
+            "ready_for_dispatch_at",
+            "rejected_at",
             "prescription",
             "customer_note",
             "created_at",
@@ -348,17 +355,22 @@ class OrderCreateSerializer(serializers.Serializer):
                 line_total=item["line_total"],
             )
 
-            listing.stock_quantity -= quantity
-
-            if listing.stock_quantity == 0:
-                listing.is_available = False
-
-            listing.save(
-                update_fields=[
-                    "stock_quantity",
-                    "is_available",
-                    "updated_at",
-                ]
+            change_stock(
+                listing_id=listing.pk,
+                actor=user,
+                movement_type=InventoryMovement.Type.STOCK_SOLD,
+                quantity=quantity,
+                reason=f"Stock reserved for order {order.order_number}",
+                reference=order.order_number,
             )
+
+        audit(user, "order.created", "Order", order.pk, facility, {"order_number": order.order_number})
+        notify_facility_staff(
+            facility,
+            "ORDER_RECEIVED",
+            "New customer order",
+            f"Order {order.order_number} is waiting for pharmacy processing.",
+            order,
+        )
 
         return order

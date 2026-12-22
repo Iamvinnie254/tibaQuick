@@ -7,6 +7,8 @@ from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from api.pagination import StandardPageNumberPagination
+from apps.pharmacy.models import InventoryMovement
+from apps.pharmacy.services import audit, change_stock, notify
 
 from .models import Prescription, Order, OrderItem
 from .serializers import (
@@ -121,23 +123,23 @@ class CancelOrderView(APIView):
             )
 
         items = OrderItem.objects.select_related("listing").filter(order=order)
-
         for item in items:
-            listing = item.listing
-            if listing is None:
+            if not item.listing_id:
                 continue
-            listing.stock_quantity += item.quantity
-            listing.is_available = True
-            listing.save(
-                update_fields=[
-                    "stock_quantity",
-                    "is_available",
-                    "updated_at",
-                ]
+            change_stock(
+                listing_id=item.listing_id,
+                actor=request.user,
+                movement_type=InventoryMovement.Type.STOCK_RETURNED,
+                quantity=item.quantity,
+                reason=f"Customer cancelled order {order.order_number}",
+                reference=order.order_number,
             )
 
         order.status = Order.Status.CANCELLED
-        order.save(update_fields=["status", "updated_at"])
+        order.status_updated_by = request.user
+        order.save(update_fields=["status", "status_updated_by", "updated_at"])
+        audit(request.user, "order.cancelled", "Order", order.pk, order.facility)
+        notify(order.user, "ORDER_CANCELLED", "Order cancelled", f"Order {order.order_number} was cancelled.", order.facility, order)
 
         return Response(
             OrderReadSerializer(order).data,

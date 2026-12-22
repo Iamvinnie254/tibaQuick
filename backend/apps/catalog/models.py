@@ -1,4 +1,5 @@
 from django.db import models
+from django.conf import settings
 from django.utils import timezone
 from django.utils.text import slugify
 from apps.facilities.models import Facility
@@ -82,6 +83,16 @@ class FacilityMedicine(models.Model):
 
     price = models.DecimalField(max_digits=10, decimal_places=2)
     stock_quantity = models.PositiveIntegerField(default=0)
+    sku = models.CharField(max_length=80, blank=True)
+    reorder_level = models.PositiveIntegerField(default=5)
+    last_restocked_at = models.DateTimeField(null=True, blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="facility_medicine_updates",
+    )
 
     is_available = models.BooleanField(default=True)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
@@ -97,6 +108,11 @@ class FacilityMedicine(models.Model):
             models.CheckConstraint(
                 condition=models.Q(price__gt=0),
                 name="facility_medicine_price_positive",
+            ),
+            models.UniqueConstraint(
+                fields=["facility", "sku"],
+                condition=~models.Q(sku=""),
+                name="unique_facility_nonempty_sku",
             ),
         ]
         indexes = [

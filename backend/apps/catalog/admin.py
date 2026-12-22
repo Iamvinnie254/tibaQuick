@@ -41,3 +41,4 @@ class FacilityMedicineAdmin(admin.ModelAdmin):
         "medicine__name",
         "facility__name",
     )
+    readonly_fields = ("stock_quantity", "created_at", "updated_at", "last_restocked_at", "updated_by")
