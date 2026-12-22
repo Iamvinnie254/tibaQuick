@@ -103,6 +103,7 @@ export default function AppLayout() {
       <Tabs.Screen name="facility/[id]" options={{ href: null }} />
       <Tabs.Screen name="medicine/[listingId]" options={{ href: null }} />
       <Tabs.Screen name="order/[id]" options={{ href: null }} />
+      <Tabs.Screen name="pharmacy" options={{ href: null }} />
     </Tabs>
   );
 }

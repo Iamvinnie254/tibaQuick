@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     "apps.facilities.apps.FacilitiesConfig",
     "apps.catalog.apps.CatalogConfig",
     "apps.orders.apps.OrdersConfig",
+    "apps.pharmacy.apps.PharmacyConfig",
 ]
 
 MIDDLEWARE = [

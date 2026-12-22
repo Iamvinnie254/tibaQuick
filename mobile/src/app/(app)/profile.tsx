@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Link } from "expo-router";
 
 import { useAuth } from "@/context/AuthContext";
 
@@ -174,6 +175,8 @@ export default function ProfileScreen() {
           </View>
         </View>
 
+        <Link href="/(app)/pharmacy" style={styles.workspaceLink}>Open pharmacy workspace</Link>
+
         <Pressable
           onPress={handleLogout}
           disabled={loggingOut}
@@ -301,6 +304,15 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     padding: 18,
     marginTop: 18,
+  },
+  workspaceLink: {
+    marginTop: 16,
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: "#D7EEE9",
+    color: COLORS.primary,
+    fontWeight: "800",
+    textAlign: "center",
   },
   infoRow: {
     flexDirection: "row",
