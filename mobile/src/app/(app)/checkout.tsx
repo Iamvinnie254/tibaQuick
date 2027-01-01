@@ -16,6 +16,7 @@ import { useCart } from "@/context/CartContext";
 import {
   createOrder,
   getPrescriptions,
+  startMpesaPayment,
   type Prescription,
 } from "@/services/healthcare";
 
@@ -26,6 +27,7 @@ export default function CheckoutScreen() {
   const [town, setTown] = useState("");
   const [county, setCounty] = useState("");
   const [phone, setPhone] = useState("");
+  const [payWithMpesa, setPayWithMpesa] = useState(false);
   const [instructions, setInstructions] = useState("");
   const [note, setNote] = useState("");
 
@@ -93,9 +95,19 @@ export default function CheckoutScreen() {
 
       clearCart();
 
+      let paymentMessage = "";
+      if (payWithMpesa) {
+        try {
+          const attempt = await startMpesaPayment(order.id, phone.trim());
+          paymentMessage = ` ${attempt.message}. Check your phone and enter your M-Pesa PIN. Payment status: ${attempt.payment.status}.`;
+        } catch (paymentError: any) {
+          paymentMessage = ` The order was placed, but payment could not be started: ${paymentError?.message ?? "Please retry from the order."}`;
+        }
+      }
+
       Alert.alert(
         "Order placed",
-        `Your order ${order.order_number} has been submitted.`,
+        `Your order ${order.order_number} has been submitted.${paymentMessage}`,
         [
           {
             text: "View order",
@@ -251,10 +263,13 @@ export default function CheckoutScreen() {
           <View style={styles.cashOption}>
             <Text style={styles.cashTitle}>Cash on delivery</Text>
             <Text style={styles.help}>
-              Pay when your order is delivered. Online payments are not enabled
-              in this phase.
+              Pay when your order is delivered.
             </Text>
           </View>
+          <Pressable style={styles.cashOption} onPress={() => setPayWithMpesa(!payWithMpesa)} accessibilityRole="checkbox" accessibilityState={{ checked: payWithMpesa }}>
+            <Text style={styles.cashTitle}>{payWithMpesa ? "✓ " : "○ "}M-Pesa Express</Text>
+            <Text style={styles.help}>Send an STK Push to the delivery phone number.</Text>
+          </Pressable>
 
           <Field
             label="Order note (optional)"

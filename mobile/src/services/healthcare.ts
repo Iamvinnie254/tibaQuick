@@ -243,3 +243,14 @@ export async function cancelOrder(id: number): Promise<CustomerOrder> {
     body: JSON.stringify({}),
   });
 }
+
+export type PaymentRecord = { reference: string; order: number; amount: string; phone_number: string; status: string; receipt_number: string | null; result_description: string; created_at: string };
+export async function startMpesaPayment(order_id: number, phone_number: string) {
+  return apiRequest<{ payment: PaymentRecord; message: string }>("payments/initiate/", { method: "POST", body: JSON.stringify({ order_id, phone_number }) });
+}
+export async function getPaymentHistory(): Promise<PaymentRecord[]> {
+  return getList<PaymentRecord>("payments/history/");
+}
+export async function requestPaymentRefund(reference: string, amount: string, reason: string) {
+  return apiRequest<{ id: number; status: string }>(`payments/${reference}/refund/`, { method: "POST", body: JSON.stringify({ amount, reason }) });
+}

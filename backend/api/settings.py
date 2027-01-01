@@ -60,7 +60,19 @@ INSTALLED_APPS = [
     "apps.catalog.apps.CatalogConfig",
     "apps.orders.apps.OrdersConfig",
     "apps.pharmacy.apps.PharmacyConfig",
+    "apps.payments.apps.PaymentsConfig",
 ]
+
+MPESA_ENVIRONMENT = env("MPESA_ENVIRONMENT", default="")
+MPESA_CONSUMER_KEY = env("MPESA_CONSUMER_KEY", default="")
+MPESA_CONSUMER_SECRET = env("MPESA_CONSUMER_SECRET", default="")
+MPESA_SHORTCODE = env("MPESA_SHORTCODE", default="")
+MPESA_PASSKEY = env("MPESA_PASSKEY", default="")
+MPESA_TRANSACTION_TYPE = env("MPESA_TRANSACTION_TYPE", default="CustomerPayBillOnline")
+MPESA_CALLBACK_URL = env("MPESA_CALLBACK_URL", default="")
+MPESA_STK_QUERY_ENABLED = env.bool("MPESA_STK_QUERY_ENABLED", default=False)
+MPESA_TIMEOUT_SECONDS = env.int("MPESA_TIMEOUT_SECONDS", default=15)
+MPESA_ACCOUNT_REFERENCE_PREFIX = env("MPESA_ACCOUNT_REFERENCE_PREFIX", default="TIBA")
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

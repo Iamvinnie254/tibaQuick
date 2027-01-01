@@ -68,6 +68,7 @@ export default function AppLayout() {
           ),
         }}
       />
+      <Tabs.Screen name="payments" options={{ title: "Payments", tabBarIcon: ({ color, size }) => <Ionicons name="card-outline" size={size} color={typeof color === "string" ? color : COLORS.primary} /> }} />
 
       <Tabs.Screen
         name="cart"

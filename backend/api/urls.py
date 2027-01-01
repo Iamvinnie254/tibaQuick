@@ -32,6 +32,7 @@ urlpatterns = [
     path("api/v1/facilities/", include("apps.pharmacy.facility_urls")),
     path("api/v1/catalog/", include("apps.catalog.urls")),
     path("api/v1/orders/", include("apps.orders.urls")),
+    path("api/v1/payments/", include("apps.payments.urls")),
     path("api/v1/pharmacy/", include("apps.pharmacy.urls")),
     path("api/v1/notifications/", include("apps.pharmacy.notification_urls")),
     path("api/v1/admin/audit-logs/", include("apps.pharmacy.audit_urls")),
