@@ -6,7 +6,7 @@ import {
 } from "./token-storage";
 
 const API_BASE_URL = (
-  process.env.EXPO_PUBLIC_API_URL || "http://192.168.0.103:8000/api/v1"
+  process.env.EXPO_PUBLIC_API_URL || "http://127.0.0.1:8010/api/v1"
 ).replace(/\/+$/, "");
 
 export interface ApiError {
